@@ -31,8 +31,8 @@ import org.springframework.transaction.annotation.Transactional;
 // the unique constraints from V3__loans.sql. The repository flushes inside each method, so the
 // violation surfaces here as a DataIntegrityViolationException and the controller reports it.
 //
-// A new request and its answer are published as a RequestEvent; RequestEmails tells the other
-// side by email once the transaction has committed.
+// A new request, its answer and its withdrawal are published as a RequestEvent; RequestEmails
+// tells the other side by email once the transaction has committed.
 @Service
 public class LoanService {
 
@@ -179,6 +179,7 @@ public class LoanService {
 			.filter(l -> l.getBorrower().getId().equals(borrowerId))
 			.orElseThrow(() -> new LoanNotFoundException(loanId));
 		loan.cancel(clock.instant());
+		events.publishEvent(new RequestEvent(loan.getId(), RequestEvent.Kind.WITHDRAWN));
 		return loan;
 	}
 

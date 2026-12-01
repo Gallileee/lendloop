@@ -1,5 +1,33 @@
 # Progress log
 
+## 2026-12-01: Milestone 3y, the owner hears when a request is withdrawn
+
+Why: next step 3 (second half). Since 3x the owner gets an email for every new request, but a borrower who withdrew it changed nothing in the owner's inbox: the last thing the owner read was "Sam would like to borrow “Catan”", so they might set it aside or answer for nobody, and only the Loans page showed otherwise. A notification that is followed by its cancellation should be cancelled in the same channel (the way a calendar sends a cancellation for an invitation it sent, RFC 5546 section 3.2.5 METHOD:CANCEL, https://www.rfc-editor.org/rfc/rfc5546#section-3.2.5).
+
+Design: `RequestEvent.Kind.WITHDRAWN`, published by `LoanService.cancel`, handled by the same after-commit `RequestEmails` listener. The rule "only if they were emailed about it" needs a record, since whether the request email went out depends on things that change later (the owner's settings, a confirmed address, a mail server that was down). So V18 adds `loan.owner_emailed_at`, written by `RequestEmails` with an update query right after the request email was handed to the mail server. The Kind now carries the status the loan must still have (the `switch` became a field) and who gets the email (`toOwner()`).
+
+Acceptance criteria:
+- Withdrawing a request the owner was emailed about emails the owner, in their language: "Sam no longer needs “Catan”" / "Žádost zrušena: „Catan“ (Sam)".
+- No email when the owner never got the request email: emails off at the time (even if turned on before the withdrawal), or the mail server failed.
+- No email when the owner has turned these emails off since.
+- Answering a request doesn't rewrite the record.
+
+Done:
+- `V18__request_owner_emailed.sql`: `loan.owner_emailed_at timestamp with time zone` (null for older loans, whose withdrawals stay silent as before).
+- `Loan.ownerEmailedAt` mapped `insertable = false, updatable = false`, so saving the loan for a status change can't write it back to null; `LoanRepository.recordOwnerEmailed` (only that column, like `recordReminder`).
+- `RequestEvent.Kind` with `status` and `toOwner()`; `RequestEmails` records the request email after a successful send and checks `wasOwnerEmailed()` for a withdrawal; `ReminderMailer.writeRequestEmail` writes it; `mail.withdrawn.*` in English and Czech.
+- Tests: `RequestEmailTests` 11 -> 16 (the old "withdrawing sends nothing" became six cases: the email, Czech, emails off at request time, failed request email, turned off since, record kept after an answer).
+
+Verified:
+- `./mvnw test`: 430 tests, 0 failures, 7 skipped (PostgreSQL / Docker; CI runs them, including V18 on PostgreSQL).
+- Mutation checks on `RequestEmailTests` with a script (green baseline first), each restored afterwards, 7/7 killed: no owner-emailed check (2 failures), flag never recorded (2), flag recorded even when the send failed (1), no WITHDRAWN event (2), withdrawal sent to the borrower (3), withdrawal ignoring the opt-out (1), flag recorded for every kind (1; caught by comparing the time, as the tests run on the real clock).
+
+Not verified: `updatable = false` on `ownerEmailedAt` only matters when a loan loaded before the request email finishes is saved after it (two requests at the same moment); no test races two requests.
+
+Trade-offs and limits:
+- The record is written in a second small transaction after the email: if the app stops between the two, the owner got the request email but won't get the withdrawal. Rare, and the Loans page is still right.
+- A withdrawal that comes before the request email is recorded (the request page is still waiting for the mail server) finds no record and sends nothing.
+
 ## 2026-11-28: Milestone 3x, borrow requests and answers by email
 
 Why: the README's first limitation was "Only due dates are emailed. New requests and answers are only visible in the app." So an owner who doesn't open Lendloop for a week never sees that a friend asked for the drill, and the friend waits without knowing. (The browser checks of next step 1 were tried first; starting `lendloop-memory-demo` was declined again in this automated run.)
@@ -828,5 +856,5 @@ Not verified locally: the PostgreSQL test (needs Docker). CI runs it.
 
 1. Browser checks: `lendloop-memory-demo` for the typo note ("vrtacak" with a "Vrtačka" in the group, Czech, phone width), the book covers (phone width, dark mode, ISBN 9780441013593) and *Change email* (pending state, cancel, confirm page; `preview_logs` search "change-email?token="); `lendloop-cleanup-demo` for the warning email and the deletion in the log.
 2. Deployment on a free tier (set `UNSUBSCRIBE_SECRET` and a mail server).
-3. Request emails: a daily digest instead of one email per request, if a group with many requests finds them noisy; and an email to the owner when a borrower withdraws a request they had already been told about.
+3. Request emails: a daily digest instead of one email per request, if a group with many requests finds them noisy (a withdrawn request would then drop out of the digest instead of getting its own email).
 4. Search: typo results next to real matches as a lower SearchRank tier, if a check with real group data shows they don't flood short searches.
