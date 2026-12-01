@@ -116,14 +116,19 @@ class ReminderMailer {
 		return mail(to, EmailList.LENT, subject, body);
 	}
 
-	// A new request goes to the owner, with the borrower's message; an answer goes to the borrower.
+	// A new request goes to the owner, with the borrower's message, and so does its withdrawal; an
+	// answer goes to the borrower.
 	Email writeRequestEmail(Loan loan, RequestEvent.Kind kind) {
 		String item = singleLine(loan.getItem().getName());
 		String owner = singleLine(loan.getItem().getOwner().getDisplayName());
-		if (kind == RequestEvent.Kind.REQUESTED) {
+		if (kind.toOwner()) {
 			AppUser to = loan.getItem().getOwner();
 			Locale lang = to.getLocale();
 			String borrower = singleLine(loan.getBorrowerDisplayName());
+			if (kind == RequestEvent.Kind.WITHDRAWN) {
+				return mail(to, EmailList.REQUESTS, messages.in(lang, "mail.withdrawn.subject", borrower, item),
+						messages.in(lang, "mail.withdrawn.body", borrower, item));
+			}
 			// One line, so a message can't fake the footer with its own "Stop them:" link.
 			String message = loan.getMessage() == null ? ""
 					: messages.in(lang, "mail.request.message", singleLine(loan.getMessage()));

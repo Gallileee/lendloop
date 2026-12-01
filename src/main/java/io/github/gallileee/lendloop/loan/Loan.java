@@ -62,6 +62,12 @@ public class Loan {
 	@Column(name = "last_reminder_on")
 	private LocalDate lastReminderOn;
 
+	// When the owner was emailed about this request (V18); null if they weren't (emails off,
+	// address unconfirmed, mail server down, or a loan from before V18). Written by
+	// RequestEmails with an update query, so it is read-only here.
+	@Column(name = "owner_emailed_at", insertable = false, updatable = false)
+	private Instant ownerEmailedAt;
+
 	// Copies of the ids that back the database's uniqueness rules (see V3__loans.sql).
 	// Kept in sync with the status by syncUniquenessKeys(); never read by the app.
 	@Column(name = "active_item_id")
@@ -227,5 +233,14 @@ public class Loan {
 
 	public LocalDate getLastReminderOn() {
 		return lastReminderOn;
+	}
+
+	public Instant getOwnerEmailedAt() {
+		return ownerEmailedAt;
+	}
+
+	// Whether the owner heard about this request by email, and so should hear if it is withdrawn.
+	public boolean wasOwnerEmailed() {
+		return ownerEmailedAt != null;
 	}
 }

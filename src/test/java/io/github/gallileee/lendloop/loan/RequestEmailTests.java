@@ -5,6 +5,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.clearInvocations;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.reset;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
@@ -213,15 +214,93 @@ class RequestEmailTests extends WebTest {
 			.contains("Můžete si půjčit „Catan“ do " + dates.format(due, LanguageResolver.CZECH) + ". Půjčuje Alex");
 	}
 
+	private ResultActions withdraw() throws Exception {
+		return mvc.perform(post("/loans/{id}/cancel", onlyLoan().getId()).with(as(sam)).with(csrf()));
+	}
+
 	@Test
-	void withdrawingARequestSendsNothing() throws Exception {
+	void theOwnerHearsWhenARequestTheyWereEmailedAboutIsWithdrawn() throws Exception {
+		ask("For Friday's game night");
+		onlyMail();
+		assertThat(onlyLoan().getOwnerEmailedAt()).isNotNull();
+
+		withdraw().andExpect(flash().attributeExists("message"));
+
+		Sent mail = onlyMail();
+		assertThat(mail.getTo()).containsExactly("alex@example.com");
+		assertThat(mail.getSubject()).isEqualTo("Sam no longer needs “Catan”");
+		assertThat(mail.getText()).startsWith("Hi Alex,")
+			.contains("Sam withdrew the request for “Catan”, so you don't need to set it aside.")
+			.containsPattern("user=" + alex.getId() + "&list=REQUESTS&sig=");
+		Loan loan = onlyLoan();
+		assertThat(loan.getStatus()).isEqualTo(LoanStatus.CANCELLED);
+		assertThat(loan.wasOwnerEmailed()).isTrue();
+	}
+
+	@Test
+	void theWithdrawalIsInTheOwnersLanguage() throws Exception {
+		change(alex, a -> a.changeLanguage(LanguageResolver.CZECH));
 		ask("");
 		onlyMail();
 
-		mvc.perform(post("/loans/{id}/cancel", onlyLoan().getId()).with(as(sam)).with(csrf()))
-			.andExpect(flash().attributeExists("message"));
+		withdraw();
+
+		Sent mail = onlyMail();
+		assertThat(mail.getSubject()).isEqualTo("Žádost zrušena: „Catan“ (Sam)");
+		assertThat(mail.getText()).contains("Žádost o „Catan“ byla zrušena (Sam). Nemusíte to nikomu chystat.");
+	}
+
+	@Test
+	void aWithdrawalTheOwnerWasntEmailedAboutSendsNothing() throws Exception {
+		// Alex had these emails off when Sam asked, so never heard of the request...
+		change(alex, a -> a.turnOff(EmailList.REQUESTS));
+		ask("");
+		noMail();
+		assertThat(onlyLoan().wasOwnerEmailed()).isFalse();
+		// ...and turning them on before the withdrawal mustn't bring an email about it.
+		change(alex, a -> a.changeNotifyRequests(true));
+
+		withdraw().andExpect(flash().attributeExists("message"));
 
 		noMail();
+	}
+
+	@Test
+	void aRequestEmailThatFailedLeavesItsWithdrawalSilent() throws Exception {
+		doThrow(new MailSendException("connection refused")).when(mailSender).send(any(MimeMessage.class));
+		ask("");
+		assertThat(onlyLoan().wasOwnerEmailed()).isFalse();
+		reset(mailSender);
+		when(mailSender.createMimeMessage()).thenAnswer(invocation -> new MimeMessage((Session) null));
+
+		withdraw();
+
+		noMail();
+	}
+
+	@Test
+	void anOwnerWhoTurnedTheseOffAfterTheRequestDoesntHearOfTheWithdrawal() throws Exception {
+		ask("");
+		onlyMail();
+		change(alex, a -> a.turnOff(EmailList.REQUESTS));
+
+		withdraw();
+
+		noMail();
+	}
+
+	@Test
+	void answeringARequestKeepsTheRecordOfTheOwnersEmail() throws Exception {
+		ask("");
+		onlyMail();
+		Instant emailedAt = onlyLoan().getOwnerEmailedAt();
+
+		answer("decline", null);
+		onlyMail();
+
+		// The real clock runs in these tests, so a second write (for the borrower's email) would
+		// show as a later time.
+		assertThat(onlyLoan().getOwnerEmailedAt()).isEqualTo(emailedAt);
 	}
 
 	@Test

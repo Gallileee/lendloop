@@ -1,5 +1,6 @@
 package io.github.gallileee.lendloop.loan;
 
+import java.time.Instant;
 import java.time.LocalDate;
 import java.util.Collection;
 import java.util.List;
@@ -65,6 +66,14 @@ public interface LoanRepository extends JpaRepository<Loan, Long> {
 	@Modifying
 	@Query("update Loan l set l.lastReminderOn = :day where l.id = :id")
 	void recordReminder(Long id, LocalDate day);
+
+	// The same for the request email: only this column, so a withdrawal or an answer made while the
+	// email was being sent stays. Not mapped as updatable on Loan, so a later save of the loan
+	// can't write it back to null either.
+	@Transactional
+	@Modifying
+	@Query("update Loan l set l.ownerEmailedAt = :at where l.id = :id")
+	void recordOwnerEmailed(Long id, Instant at);
 
 	// Names of people outside the app this owner has lent to, most recently used first.
 	@Query("""
