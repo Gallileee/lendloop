@@ -17,7 +17,7 @@ jobs:
   check:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
           persist-credentials: false
-      - uses: Gallileee/workflow-guard@626442980b8d07456d3f1ce7865448b5893a5776  # v0.20.0
+      - uses: Gallileee/workflow-guard@ea609d2cf0e3a92fd27c2cd1134c8793a5c0c695  # v0.38.0
