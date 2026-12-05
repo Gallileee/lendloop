@@ -1,5 +1,35 @@
 # Progress log
 
+## 2026-12-05: Milestone 3z, open requests close when people stop sharing a group
+
+Why: a README limitation said "Removing a member, or leaving, doesn't withdraw their open borrow requests; the item's owner still sees and answers them." That is a hole in the app's one access rule: `LoanService.request` only lets you ask people you share a group with, but `approve` never checked it again, so an owner could lend through the app to someone who had left every group they shared, and a borrower kept waiting on a request for a thing they could no longer even see. OWASP's Authorization Cheat Sheet makes the point that permissions must hold for every step, not only the first one ("Validate the Permissions on Every Request", https://cheatsheetseries.owasp.org/cheatsheets/Authorization_Cheat_Sheet.html). The next steps' browser checks were not tried: the demo runs from the main clone, not this run's worktree.
+
+Design: when the right goes away, close what depended on it, in the same transaction. `GroupService` (leave, remove, delete) calls a `group.MembershipEndListener` right after the memberships are deleted and flushed; `loan.LapsedRequests` implements it. The interface is defined in the group package and implemented in the loan package (dependency inversion), so groups don't depend on loans and the loan package's existing dependency on `GroupMemberRepository` stays the only link. A new status, `LAPSED` (V19 widens `ck_loan_status`), rather than reusing `CANCELLED`: *Cancelled* means "the borrower withdrew it", which is wrong when the owner left or the group was deleted.
+
+Acceptance criteria:
+- Leaving, being removed, or deleting the group closes every open request between two people who now share no group, in both directions; the old request can no longer be approved.
+- Requests between people who still share another group stay open; agreed loans and already closed requests are untouched.
+- The confirmation says how many were closed (English and Czech plurals), and says nothing extra when none were.
+- The closed requests show in the Loans history as "Closed: no shared group" / "Uzavřeno: žádná společná skupina"; after rejoining, the same thing can be asked for again.
+
+Done:
+- `LoanStatus.LAPSED`, `Loan.lapse(now)` (only from REQUESTED, sets `decidedAt`, frees the open-request uniqueness key), `V19__loan_lapsed.sql`.
+- `LoanRepository.findOpenRequestsInvolving(userIds)` (borrower or owner), `GroupMemberRepository.findUserIdsByGroupId`.
+- `LapsedRequests` (`Propagation.MANDATORY`: only meaningful inside the transaction that deleted the memberships; one `shareAGroup` query per pair of people).
+- `GroupService.removeMember` / `delete` return `Ended(name, closedRequests)`, `leave` returns the count; `GroupController.withClosedRequests` adds `group.flash.requestsClosed` (MessageFormat `choice`: Czech 1 / 2-4 / 5+).
+- Found by the new tests: the Loans history listed a hard-coded set of closed statuses, so lapsed requests vanished from it. `LoanService.CLOSED` is now every status that isn't open.
+- Tests: `LapsedRequestTests` (7), `LoanTest` +1 and LAPSED in the parameterised refusal cases.
+
+Verified:
+- `./mvnw test`: 441 tests, 0 failures, 7 skipped (PostgreSQL / Docker; CI runs them, including V19 on PostgreSQL).
+- Mutation checks with a script (green baseline first, files restored from a backup copy), 8/9 killed: never lapse, lapse even when a group is still shared, leave / remove / delete not calling the listener (one each), the flash never mentioning it, history without LAPSED, the query only looking at the borrower side. Equivalent: removing the explicit `members.flush()`, since Hibernate flushes pending deletes before a JPQL query on the same table anyway; kept so the listener doesn't depend on that.
+
+Not verified: the Loans history and the flash in a browser (MockMvc checks the HTML).
+
+Trade-offs and limits:
+- Nobody is emailed about a lapsed request. An email to the person who didn't cause it ("Sam left Flat 4B, so their request for “Catan” was closed") would fit next to the withdrawal email; it's next step 3.
+- No row locking between closing and approving at the same instant (see README limitations).
+
 ## 2026-12-01: Milestone 3y, the owner hears when a request is withdrawn
 
 Why: next step 3 (second half). Since 3x the owner gets an email for every new request, but a borrower who withdrew it changed nothing in the owner's inbox: the last thing the owner read was "Sam would like to borrow “Catan”", so they might set it aside or answer for nobody, and only the Loans page showed otherwise. A notification that is followed by its cancellation should be cancelled in the same channel (the way a calendar sends a cancellation for an invitation it sent, RFC 5546 section 3.2.5 METHOD:CANCEL, https://www.rfc-editor.org/rfc/rfc5546#section-3.2.5).
@@ -856,5 +886,5 @@ Not verified locally: the PostgreSQL test (needs Docker). CI runs it.
 
 1. Browser checks: `lendloop-memory-demo` for the typo note ("vrtacak" with a "Vrtačka" in the group, Czech, phone width), the book covers (phone width, dark mode, ISBN 9780441013593) and *Change email* (pending state, cancel, confirm page; `preview_logs` search "change-email?token="); `lendloop-cleanup-demo` for the warning email and the deletion in the log.
 2. Deployment on a free tier (set `UNSUBSCRIBE_SECRET` and a mail server).
-3. Request emails: a daily digest instead of one email per request, if a group with many requests finds them noisy (a withdrawn request would then drop out of the digest instead of getting its own email).
+3. Request emails: tell the other person when a request lapses because one of them left or was removed (only if the owner was emailed about the request, like withdrawals); then maybe a daily digest instead of one email per request, if a group with many requests finds them noisy (a withdrawn request would then drop out of the digest instead of getting its own email).
 4. Search: typo results next to real matches as a lower SearchRank tier, if a check with real group data shows they don't flood short searches.

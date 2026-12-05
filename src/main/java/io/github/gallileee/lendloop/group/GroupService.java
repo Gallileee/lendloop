@@ -9,7 +9,9 @@ import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.List;
+import java.util.Set;
 import java.util.Optional;
 import org.springframework.data.domain.Sort;
 import org.springframework.data.jpa.domain.Specification;
@@ -32,15 +34,23 @@ public class GroupService {
 	private final AppUserRepository users;
 	private final InviteTokens tokens;
 	private final Clock clock;
+	private final MembershipEndListener membershipEnds;
 
 	public GroupService(AppGroupRepository groups, GroupMemberRepository members, ItemRepository items,
-			AppUserRepository users, InviteTokens tokens, Clock clock) {
+			AppUserRepository users, InviteTokens tokens, Clock clock, MembershipEndListener membershipEnds) {
 		this.groups = groups;
 		this.members = members;
 		this.items = items;
 		this.users = users;
 		this.tokens = tokens;
 		this.clock = clock;
+		this.membershipEnds = membershipEnds;
+	}
+
+	// What removing a member or deleting a group did, for the confirmation message: the member's or
+	// the group's name, and how many open borrow requests were closed because the people in them no
+	// longer share a group.
+	public record Ended(String name, int closedRequests) {
 	}
 
 	// What a group can borrow, in name order (ignoring case); the id keeps equal names stable.
@@ -109,11 +119,12 @@ public class GroupService {
 		return group;
 	}
 
-	// Removes someone else from the group and returns their name for the confirmation message.
-	// The invite link is replaced too: the removed member knows it and could otherwise just rejoin.
-	// Loans already agreed are left alone: the thing still has to come back.
+	// Removes someone else from the group. The invite link is replaced too: the removed member
+	// knows it and could otherwise just rejoin. Loans already agreed are left alone: the thing still
+	// has to come back. Open requests between the removed member and people they no longer share a
+	// group with are closed (MembershipEndListener).
 	@Transactional
-	public String removeMember(Long groupId, Long ownerId, Long memberUserId) {
+	public Ended removeMember(Long groupId, Long ownerId, Long memberUserId) {
 		GroupMember owner = ownership(groupId, ownerId);
 		if (ownerId.equals(memberUserId)) {
 			throw new GroupRuleException("group.rule.removeSelf");
@@ -122,7 +133,7 @@ public class GroupService {
 		String name = member.getUser().getDisplayName();
 		members.delete(member);
 		newInvite(owner.getGroup());
-		return name;
+		return new Ended(name, membershipsEnded(Set.of(memberUserId)));
 	}
 
 	// Makes another member the owner; the current owner stays in the group as a member (and may
@@ -142,17 +153,19 @@ public class GroupService {
 
 	// Deleting needs the group's name typed again, like GitHub does for repositories: a button alone
 	// is too easy to press by mistake, and this can't be undone. Items and loans belong to people,
-	// not groups, so they stay; only the group and its memberships go.
+	// not groups, so they stay; only the group and its memberships go, and with them the open
+	// requests between former members who now share no other group.
 	@Transactional
-	public String delete(Long groupId, Long ownerId, String typedName) {
+	public Ended delete(Long groupId, Long ownerId, String typedName) {
 		AppGroup group = ownership(groupId, ownerId).getGroup();
 		if (typedName == null || !typedName.trim().equals(group.getName())) {
 			throw new GroupRuleException("group.rule.confirmName");
 		}
 		String name = group.getName();
+		List<Long> formerMembers = members.findUserIdsByGroupId(groupId);
 		members.deleteByGroupId(groupId);
 		groups.deleteById(groupId);
-		return name;
+		return new Ended(name, membershipsEnded(formerMembers));
 	}
 
 	// The group an invite link leads to, or empty when the token is unknown or expired.
@@ -180,13 +193,23 @@ public class GroupService {
 	}
 
 	// The owner can't leave, so a group is never left without someone who manages the invite link.
+	// Returns how many open borrow requests were closed because the leaver no longer shares a group
+	// with the other person.
 	@Transactional
-	public void leave(Long groupId, Long userId) {
+	public int leave(Long groupId, Long userId) {
 		GroupMember me = membership(groupId, userId);
 		if (me.isOwner()) {
 			throw new OwnerCannotLeaveException();
 		}
 		members.delete(me);
+		return membershipsEnded(Set.of(userId));
+	}
+
+	// The deleted memberships are written first, so the "do they still share a group?" queries
+	// that follow see the group as it is now.
+	private int membershipsEnded(Collection<Long> userIds) {
+		members.flush();
+		return membershipEnds.membershipsEnded(userIds);
 	}
 
 	private void newInvite(AppGroup group) {

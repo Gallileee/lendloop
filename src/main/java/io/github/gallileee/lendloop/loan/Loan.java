@@ -124,6 +124,13 @@ public class Loan {
 		moveTo(LoanStatus.CANCELLED);
 	}
 
+	// Closes a request whose borrower and owner no longer share a group (LapsedRequests).
+	public void lapse(Instant now) {
+		requireStatus(LoanStatus.REQUESTED, "loan.rule.alreadyAnswered");
+		this.decidedAt = now;
+		moveTo(LoanStatus.LAPSED);
+	}
+
 	public void markReturned(Instant now) {
 		requireStatus(LoanStatus.ACTIVE, "loan.rule.notLentOut");
 		this.returnedAt = now;

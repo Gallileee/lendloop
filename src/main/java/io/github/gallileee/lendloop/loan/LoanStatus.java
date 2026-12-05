@@ -8,7 +8,10 @@ public enum LoanStatus {
 	RETURNED,
 	DECLINED,
 	// The borrower withdrew the request before the owner answered.
-	CANCELLED;
+	CANCELLED,
+	// Nobody answered, but the borrower and the owner stopped sharing a group (one left or was
+	// removed, or the group was deleted), so the borrower can't see the item any more.
+	LAPSED;
 
 	public boolean isOpen() {
 		return this == REQUESTED || this == ACTIVE;

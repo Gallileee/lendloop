@@ -48,6 +48,14 @@ public interface LoanRepository extends JpaRepository<Loan, Long> {
 	@Query("select l.item.id from Loan l where l.borrower.id = :borrowerId and l.status = 'REQUESTED'")
 	List<Long> findItemIdsRequestedBy(Long borrowerId);
 
+	// Open requests where one of these users is the borrower or the item's owner. Requests always
+	// have a borrower in the app (outside borrowers are lent to directly), so the join is inner.
+	@Query("""
+			select l from Loan l join fetch l.item i join fetch i.owner o join fetch l.borrower b
+			where l.status = 'REQUESTED' and (b.id in :userIds or o.id in :userIds)
+			order by l.id""")
+	List<Loan> findOpenRequestsInvolving(Collection<Long> userIds);
+
 	boolean existsByItemIdAndStatus(Long itemId, LoanStatus status);
 
 	boolean existsByItemIdAndBorrowerIdAndStatus(Long itemId, Long borrowerId, LoanStatus status);
