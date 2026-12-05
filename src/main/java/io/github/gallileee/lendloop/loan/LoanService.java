@@ -40,8 +40,9 @@ public class LoanService {
 	static final int DEFAULT_LOAN_DAYS = 14;
 	static final int MAX_NAME_LENGTH = 60;
 
-	private static final Set<LoanStatus> CLOSED =
-			EnumSet.of(LoanStatus.RETURNED, LoanStatus.DECLINED, LoanStatus.CANCELLED);
+	// Every status that isn't open, so a new closing status shows up in the history by itself.
+	private static final Set<LoanStatus> CLOSED = EnumSet.copyOf(
+			EnumSet.allOf(LoanStatus.class).stream().filter(s -> !s.isOpen()).toList());
 
 	private final LoanRepository loans;
 	private final ItemRepository items;

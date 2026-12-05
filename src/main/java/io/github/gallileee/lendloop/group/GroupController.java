@@ -103,8 +103,9 @@ public class GroupController {
 	String removeMember(@AuthenticationPrincipal AppUserDetails me, @PathVariable Long id,
 			@PathVariable Long userId, RedirectAttributes redirect) {
 		try {
-			String name = groupService.removeMember(id, me.id(), userId);
-			redirect.addFlashAttribute("message", messages.text("group.flash.removed", name));
+			GroupService.Ended removed = groupService.removeMember(id, me.id(), userId);
+			redirect.addFlashAttribute("message",
+					withClosedRequests(messages.text("group.flash.removed", removed.name()), removed.closedRequests()));
 		}
 		catch (GroupService.GroupRuleException e) {
 			redirect.addFlashAttribute("error", messages.text(e));
@@ -129,8 +130,9 @@ public class GroupController {
 	String delete(@AuthenticationPrincipal AppUserDetails me, @PathVariable Long id,
 			@RequestParam(required = false) String confirmName, RedirectAttributes redirect) {
 		try {
-			String name = groupService.delete(id, me.id(), confirmName);
-			redirect.addFlashAttribute("message", messages.text("group.flash.deleted", name));
+			GroupService.Ended deleted = groupService.delete(id, me.id(), confirmName);
+			redirect.addFlashAttribute("message",
+					withClosedRequests(messages.text("group.flash.deleted", deleted.name()), deleted.closedRequests()));
 			return "redirect:/groups";
 		}
 		catch (GroupService.GroupRuleException e) {
@@ -141,14 +143,21 @@ public class GroupController {
 
 	@PostMapping("/{id}/leave")
 	String leave(@AuthenticationPrincipal AppUserDetails me, @PathVariable Long id, RedirectAttributes redirect) {
+		int closedRequests;
 		try {
-			groupService.leave(id, me.id());
+			closedRequests = groupService.leave(id, me.id());
 		}
 		catch (GroupService.OwnerCannotLeaveException e) {
 			redirect.addFlashAttribute("error", messages.text("group.flash.ownerCannotLeave"));
 			return "redirect:/groups/" + id;
 		}
-		redirect.addFlashAttribute("message", messages.text("group.flash.left"));
+		redirect.addFlashAttribute("message", withClosedRequests(messages.text("group.flash.left"), closedRequests));
 		return "redirect:/groups";
+	}
+
+	// Says so when open requests were closed; adds nothing when there were none.
+	private String withClosedRequests(String message, int closedRequests) {
+		return closedRequests == 0 ? message
+				: message + " " + messages.text("group.flash.requestsClosed", closedRequests);
 	}
 }

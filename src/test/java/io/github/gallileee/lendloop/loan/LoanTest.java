@@ -37,6 +37,7 @@ class LoanTest {
 			}
 			case DECLINED -> loan.decline(NOW);
 			case CANCELLED -> loan.cancel(NOW);
+			case LAPSED -> loan.lapse(NOW);
 		}
 		return loan;
 	}
@@ -73,6 +74,17 @@ class LoanTest {
 		assertThat(cancelled.getStatus()).isEqualTo(LoanStatus.CANCELLED);
 	}
 
+	@Test
+	void aLapsedRequestIsClosedForGood() {
+		Loan loan = newRequest();
+		loan.lapse(NOW.plusSeconds(60));
+		assertThat(loan.getStatus()).isEqualTo(LoanStatus.LAPSED);
+		assertThat(loan.getStatus().isOpen()).isFalse();
+		assertThat(loan.getDecidedAt()).isEqualTo(NOW.plusSeconds(60));
+		// A lapsed request can't be lapsed again or answered afterwards.
+		assertRefused(LoanStatus.LAPSED, l -> l.lapse(NOW));
+	}
+
 	// Every status except REQUESTED refuses approve, decline and cancel.
 	@ParameterizedTest
 	@EnumSource(value = LoanStatus.class, names = "REQUESTED", mode = EnumSource.Mode.EXCLUDE)
@@ -80,6 +92,7 @@ class LoanTest {
 		assertRefused(status, l -> l.approve(TODAY.plusDays(7), NOW));
 		assertRefused(status, l -> l.decline(NOW));
 		assertRefused(status, l -> l.cancel(NOW));
+		assertRefused(status, l -> l.lapse(NOW));
 	}
 
 	// Every status except ACTIVE refuses "returned".
