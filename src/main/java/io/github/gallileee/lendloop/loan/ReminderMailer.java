@@ -116,8 +116,9 @@ class ReminderMailer {
 		return mail(to, EmailList.LENT, subject, body);
 	}
 
-	// A new request goes to the owner, with the borrower's message, and so does its withdrawal; an
-	// answer goes to the borrower.
+	// A new request goes to the owner, with the borrower's message, and so do its withdrawal and
+	// its lapse when the borrower caused it; an answer, or a lapse the owner caused, goes to the
+	// borrower.
 	Email writeRequestEmail(Loan loan, RequestEvent.Kind kind) {
 		String item = singleLine(loan.getItem().getName());
 		String owner = singleLine(loan.getItem().getOwner().getDisplayName());
@@ -125,6 +126,10 @@ class ReminderMailer {
 			AppUser to = loan.getItem().getOwner();
 			Locale lang = to.getLocale();
 			String borrower = singleLine(loan.getBorrowerDisplayName());
+			if (kind == RequestEvent.Kind.LAPSED_TO_OWNER) {
+				return mail(to, EmailList.REQUESTS, messages.in(lang, "mail.lapsedOwner.subject", borrower, item),
+						messages.in(lang, "mail.lapsedOwner.body", borrower, item));
+			}
 			if (kind == RequestEvent.Kind.WITHDRAWN) {
 				return mail(to, EmailList.REQUESTS, messages.in(lang, "mail.withdrawn.subject", borrower, item),
 						messages.in(lang, "mail.withdrawn.body", borrower, item));
@@ -137,6 +142,10 @@ class ReminderMailer {
 		}
 		AppUser to = loan.getBorrower();
 		Locale lang = to.getLocale();
+		if (kind == RequestEvent.Kind.LAPSED_TO_BORROWER) {
+			return mail(to, EmailList.REQUESTS, messages.in(lang, "mail.lapsedBorrower.subject", owner, item),
+					messages.in(lang, "mail.lapsedBorrower.body", owner, item));
+		}
 		if (kind == RequestEvent.Kind.APPROVED) {
 			String due = dates.format(loan.getDueDate(), lang);
 			return mail(to, EmailList.REQUESTS, messages.in(lang, "mail.approved.subject", owner, item),
