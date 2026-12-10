@@ -8,6 +8,7 @@ import java.util.Collection;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
@@ -20,7 +21,9 @@ import org.springframework.transaction.annotation.Transactional;
 // borrower would wait for an item they can no longer find.
 //
 // Agreed loans (ACTIVE) stay: the thing still has to come back. Requests between people who are
-// still together in another group stay open too. Nobody is emailed (see PROGRESS.md).
+// still together in another group stay open too. Each of the two who didn't cause it (the actor:
+// the leaver, or the group owner who removed someone or deleted the group) is told by email once
+// the transaction commits (RequestEmails); the owner only if they were emailed about the request.
 @Component
 class LapsedRequests implements MembershipEndListener {
 
@@ -28,16 +31,20 @@ class LapsedRequests implements MembershipEndListener {
 	private final GroupMemberRepository members;
 	private final Clock clock;
 
-	LapsedRequests(LoanRepository loans, GroupMemberRepository members, Clock clock) {
+	private final ApplicationEventPublisher events;
+
+	LapsedRequests(LoanRepository loans, GroupMemberRepository members, Clock clock,
+			ApplicationEventPublisher events) {
 		this.loans = loans;
 		this.members = members;
 		this.clock = clock;
+		this.events = events;
 	}
 
 	// MANDATORY: only meaningful inside the transaction that deleted the memberships.
 	@Override
 	@Transactional(propagation = Propagation.MANDATORY)
-	public int membershipsEnded(Collection<Long> userIds) {
+	public int membershipsEnded(Collection<Long> userIds, Long actorId) {
 		if (userIds.isEmpty()) {
 			return 0;
 		}
@@ -54,6 +61,12 @@ class LapsedRequests implements MembershipEndListener {
 			if (!shared) {
 				loan.lapse(now);
 				closed++;
+				if (!ownerId.equals(actorId)) {
+					events.publishEvent(new RequestEvent(loan.getId(), RequestEvent.Kind.LAPSED_TO_OWNER));
+				}
+				if (!borrowerId.equals(actorId)) {
+					events.publishEvent(new RequestEvent(loan.getId(), RequestEvent.Kind.LAPSED_TO_BORROWER));
+				}
 			}
 		}
 		loans.flush();

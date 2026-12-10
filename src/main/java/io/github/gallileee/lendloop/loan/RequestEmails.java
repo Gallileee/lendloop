@@ -13,8 +13,9 @@ import org.springframework.transaction.event.TransactionalEventListener;
 
 // Emails the other side of a borrow request: the owner when someone asks, the borrower when the
 // owner answers, and the owner again when the borrower withdraws a request the owner was emailed
-// about (otherwise the owner may set the thing aside for nobody). A withdrawal the owner never
-// heard about sends nothing: an email about a request they don't know of would only confuse.
+// about (otherwise the owner may set the thing aside for nobody). When a request lapses because
+// the two stopped sharing a group, whoever didn't cause it is told (LapsedRequests). A follow-up
+// the owner never heard the request for sends nothing: it would only confuse.
 //
 // Runs after the request's transaction has committed (TransactionalEventListener's default
 // phase), so a request that is rolled back (e.g. it lost a race to a unique constraint) never
@@ -47,7 +48,7 @@ class RequestEmails {
 			// Deleted or changed again in the meantime: the email would be out of date.
 			return;
 		}
-		if (kind == RequestEvent.Kind.WITHDRAWN && !loan.wasOwnerEmailed()) {
+		if (kind.followsUpOwnerEmail() && !loan.wasOwnerEmailed()) {
 			return;
 		}
 		AppUser to = kind.toOwner() ? loan.getItem().getOwner() : loan.getBorrower();

@@ -1,5 +1,33 @@
 # Progress log
 
+## 2026-12-10: Milestone 3aa, lapsed requests by email
+
+Why: next step 3 (first half). Since 3z a request closes when its two people stop sharing a group, but only the person who caused it saw that (in the confirmation). A borrower whose owner removed them, or an owner whose borrower left, learned it only by opening *History*. An owner emailed about a request could still be keeping the thing aside, and a borrower could be waiting for an answer that will never come. The same rule as 3y: news that ends an earlier email goes out in the same channel.
+
+Design: `MembershipEndListener.membershipsEnded(userIds, actorId)`. `GroupService` passes who acted: the leaver, or the group owner who removed someone or deleted the group. For each lapsed request, `LapsedRequests` publishes a `RequestEvent` for each of the two people who isn't the actor: `LAPSED_TO_OWNER` or `LAPSED_TO_BORROWER`. The existing after-commit `RequestEmails` sends them. The owner's "only if they were emailed about the request" check, which was WITHDRAWN-only, became `Kind.followsUpOwnerEmail()` (WITHDRAWN, LAPSED_TO_OWNER). Emailing both people except the actor, rather than "everyone who isn't in `userIds`", also covers the removed member (they lost the membership but didn't cause it), and in a deleted group it emails everyone except the owner who deleted it. Plan: `docs/plans/2026-12-10-lapse-emails.md`.
+
+Acceptance criteria:
+- The borrower leaves: the owner hears "Sam's request for “Catan” was closed", only if they were emailed about the request.
+- The owner removes the borrower: only the borrower hears "Your request for “Catan” was closed", with "ask Alex directly".
+- A third member removes one of the two: both hear about it. The owner deletes the group: everyone else on a lapsed request hears about it, and the owner doesn't.
+- No email when the two still share another group, or when the recipient turned these emails off. A mail server that is down doesn't undo the leave.
+- English and Czech texts. Czech keeps names in brackets, in the nominative.
+
+Done:
+- `RequestEvent.Kind.LAPSED_TO_OWNER` / `LAPSED_TO_BORROWER` and `followsUpOwnerEmail()`; `ReminderMailer.writeRequestEmail` for both kinds; `mail.lapsedOwner.*`, `mail.lapsedBorrower.*` (English and Czech).
+- `MembershipEndListener` and `GroupService` (leave, remove, delete) pass the actor; `LapsedRequests` publishes the events.
+- Tests: `LapseEmailTests` (9).
+
+Verified:
+- `./mvnw test`: 450 tests, 0 failures, 7 skipped (PostgreSQL / Docker; CI runs them).
+- Mutation checks with a script (each file restored afterwards), 7/7 killed: always emailing the owner or the borrower even when they acted (one each), never publishing to the borrower, no "was the owner emailed" check for lapses, a lapse email to the owner sent to the borrower, delete without an actor, remove with the removed member as the actor.
+
+Not verified: the emails in a real inbox (Mailpit). The tests read the `MimeMessage` the app hands to the mail server.
+
+Trade-offs and limits:
+- A big group's deletion sends its lapse emails one after another in the request thread (README limitations).
+- One email per lapsed request: someone with several requests to the leaver gets several emails. A digest (next step 3) would merge them.
+
 ## 2026-12-05: Milestone 3z, open requests close when people stop sharing a group
 
 Why: a README limitation said "Removing a member, or leaving, doesn't withdraw their open borrow requests; the item's owner still sees and answers them." That is a hole in the app's one access rule: `LoanService.request` only lets you ask people you share a group with, but `approve` never checked it again, so an owner could lend through the app to someone who had left every group they shared, and a borrower kept waiting on a request for a thing they could no longer even see. OWASP's Authorization Cheat Sheet makes the point that permissions must hold for every step, not only the first one ("Validate the Permissions on Every Request", https://cheatsheetseries.owasp.org/cheatsheets/Authorization_Cheat_Sheet.html). The next steps' browser checks were not tried: the demo runs from the main clone, not this run's worktree.
@@ -886,5 +914,5 @@ Not verified locally: the PostgreSQL test (needs Docker). CI runs it.
 
 1. Browser checks: `lendloop-memory-demo` for the typo note ("vrtacak" with a "Vrtačka" in the group, Czech, phone width), the book covers (phone width, dark mode, ISBN 9780441013593) and *Change email* (pending state, cancel, confirm page; `preview_logs` search "change-email?token="); `lendloop-cleanup-demo` for the warning email and the deletion in the log.
 2. Deployment on a free tier (set `UNSUBSCRIBE_SECRET` and a mail server).
-3. Request emails: tell the other person when a request lapses because one of them left or was removed (only if the owner was emailed about the request, like withdrawals); then maybe a daily digest instead of one email per request, if a group with many requests finds them noisy (a withdrawn request would then drop out of the digest instead of getting its own email).
+3. Request emails: maybe a daily digest instead of one email per request, if a group with many requests finds them noisy (a withdrawn request would then drop out of the digest instead of getting its own email).
 4. Search: typo results next to real matches as a lower SearchRank tier, if a check with real group data shows they don't flood short searches.

@@ -1,6 +1,7 @@
 package io.github.gallileee.lendloop.loan;
 
-// Published by LoanService when a borrow request is made, answered or withdrawn; RequestEmails
+// Published by LoanService when a borrow request is made, answered or withdrawn, and by
+// LapsedRequests when it closes because its two people no longer share a group; RequestEmails
 // tells the other side once the change is committed. Only the id travels: the listener loads the
 // loan itself, after the publishing transaction has ended.
 record RequestEvent(Long loanId, Kind kind) {
@@ -14,7 +15,11 @@ record RequestEvent(Long loanId, Kind kind) {
 		DECLINED(LoanStatus.DECLINED),
 		// The borrower took the request back: the owner is told, but only if they were emailed
 		// about the request in the first place.
-		WITHDRAWN(LoanStatus.CANCELLED);
+		WITHDRAWN(LoanStatus.CANCELLED),
+		// The two people stopped sharing a group, so the request closed (LapsedRequests). Each of
+		// them who didn't cause it is told: the owner only if they were emailed about the request.
+		LAPSED_TO_OWNER(LoanStatus.LAPSED),
+		LAPSED_TO_BORROWER(LoanStatus.LAPSED);
 
 		// The status the loan has right after this change. If it has moved on by the time the
 		// email is written, the email would be out of date and isn't sent.
@@ -24,9 +29,16 @@ record RequestEvent(Long loanId, Kind kind) {
 			this.status = status;
 		}
 
-		// Who gets the email: the borrower hears the owner's answers, the owner everything else.
+		// Who gets the email: the owner hears of new requests and what happens to them later, the
+		// borrower hears the owner's answers and lapses the owner caused.
 		boolean toOwner() {
-			return this == REQUESTED || this == WITHDRAWN;
+			return this == REQUESTED || this == WITHDRAWN || this == LAPSED_TO_OWNER;
+		}
+
+		// A later email to the owner about a request. Only sent if they were emailed about the
+		// request itself: news about a request they never heard of would only confuse.
+		boolean followsUpOwnerEmail() {
+			return this == WITHDRAWN || this == LAPSED_TO_OWNER;
 		}
 	}
 }

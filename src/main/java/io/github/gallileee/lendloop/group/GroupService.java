@@ -133,7 +133,7 @@ public class GroupService {
 		String name = member.getUser().getDisplayName();
 		members.delete(member);
 		newInvite(owner.getGroup());
-		return new Ended(name, membershipsEnded(Set.of(memberUserId)));
+		return new Ended(name, membershipsEnded(Set.of(memberUserId), ownerId));
 	}
 
 	// Makes another member the owner; the current owner stays in the group as a member (and may
@@ -165,7 +165,7 @@ public class GroupService {
 		List<Long> formerMembers = members.findUserIdsByGroupId(groupId);
 		members.deleteByGroupId(groupId);
 		groups.deleteById(groupId);
-		return new Ended(name, membershipsEnded(formerMembers));
+		return new Ended(name, membershipsEnded(formerMembers, ownerId));
 	}
 
 	// The group an invite link leads to, or empty when the token is unknown or expired.
@@ -202,14 +202,14 @@ public class GroupService {
 			throw new OwnerCannotLeaveException();
 		}
 		members.delete(me);
-		return membershipsEnded(Set.of(userId));
+		return membershipsEnded(Set.of(userId), userId);
 	}
 
 	// The deleted memberships are written first, so the "do they still share a group?" queries
 	// that follow see the group as it is now.
-	private int membershipsEnded(Collection<Long> userIds) {
+	private int membershipsEnded(Collection<Long> userIds, Long actorId) {
 		members.flush();
-		return membershipEnds.membershipsEnded(userIds);
+		return membershipEnds.membershipsEnded(userIds, actorId);
 	}
 
 	private void newInvite(AppGroup group) {
