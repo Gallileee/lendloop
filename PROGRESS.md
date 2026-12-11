@@ -1,5 +1,34 @@
 # Progress log
 
+## 2026-12-11: Browser checks, and what they found
+
+Why: next step 1. The browser checks of the typo note, book covers, *Change email*, the unconfirmed-account cleanup and the lapse digest had waited for weeks, because the Browser pane would not start in unattended runs. This time a scratch Playwright script (not committed) drove Microsoft Edge against the packaged jar, run in memory with the arguments of the `lendloop-memory-demo` and `lendloop-cleanup-demo` launch configs. Every page was taken at 1440x900 and 375x812, light and dark (`emulateMedia`), with `Accept-Language: cs-CZ`. For each one the script checked the console, horizontal overflow, broken Czech (mojibake, unresolved `??key??` messages), duplicate ids, broken images and `<html lang>`.
+
+Checked and fine:
+- Typo note: Šárka searches "vrtacak" in a group that has Alex's "Vrtačka" and gets "Nic neodpovídá přesně „vrtacak“. Tyhle věci se píšou podobně." with only Vrtačka listed.
+- Book covers: with covers on, "Duna" (ISBN 9780441013593) shows its Open Library cover (180x276) on the group page and on *My things*, in both sizes and both schemes. A member who hasn't turned covers on gets no `<img>` at all.
+- *Change email*: the pending card, cancel ("cancelled" notice, the card is gone), a second request, the confirm page opened from the link in the log, and after confirming, Settings shows the new address. The log has the link sent to the new address and the notice sent to the old one. An invalid link gives the invalid-link page (404, on purpose).
+- Lapse digest: Šárka asks for two of Alex's things and leaves the group. The log has ONE email to Alex, "2 žádosti o půjčení byly uzavřeny", listing both requests, with the owner's advice and the unsubscribe footer. Alex's *Loans* history shows both as "Uzavřeno: žádná společná skupina".
+- Cleanup demo: an unconfirmed account got the warning email about 52 s after sign-up and was deleted about 102 s after it (cron every 10 s, warning at 45 s, deletion at 90 s).
+- No horizontal overflow and no broken Czech on any page checked.
+
+Found and fixed:
+- Settings had two inputs with `id="currentPassword"` (the *Change email* form and the *Change password* form both use `th:field="*{currentPassword}"`). The email form's input now has its own id.
+- No icon link, so browsers asked for `/favicon.ico`: a 404 in the console for logged-in users, and for anyone else a redirect to the login page. Now `favicon.svg` (public, like the stylesheet), linked from every page's head.
+- Cards whose first or last element is a paragraph (the pending email change, *Email address*, *Other devices*) had 1em more space at that edge than at the other. Now `.card > :first-child` / `:last-child` drop that margin.
+- On phones, your own free item in a group had an empty actions box that still added a 16 px gap below it. It is hidden when it has nothing in it.
+
+Done:
+- `settings.html`, `fragments.html`, `static/favicon.svg`, `SecurityConfig` (`/favicon.svg` public), `app.css`.
+- Tests: `PageMarkupTests` (6): no duplicate ids on Settings (fresh, with a pending email change, and with the email form shown again with an error), the icon loads without a login, pages link it, the card and item-actions rules are in the stylesheet.
+
+Verified:
+- `./mvnw verify`: 493 tests, 0 failures, 7 skipped (PostgreSQL / Docker; CI runs them).
+- Mutation checks (each file restored from a backup copy): 6/6 killed: the email password input without its own id, no icon link, the icon behind the login, and each of the three CSS rules removed.
+- The same Playwright run on the fixed jar: no findings. The only console error left is the deliberate 404 of the invalid-link page.
+
+Not verified: the icon in Safari and Firefox (only Edge was used); the CSS tests only check that the rules are in the stylesheet, and their effect was checked in the screenshots.
+
 ## 2026-12-11: Milestone 3ad, emails over an HTTP API
 
 Why: next step 2. Render's free web services block outbound SMTP on ports 25, 465 and 587 since September 2025, and whether 2525 gets through is untested. 3ab left "a paid instance or an HTTP mail API (not built)" as the way out; without one, a free deployment could end up sending no sign-up confirmations or password resets at all.
@@ -985,7 +1014,6 @@ Not verified locally: the PostgreSQL test (needs Docker). CI runs it.
 
 ## Next steps (in order)
 
-1. Browser checks: `lendloop-memory-demo` for the typo note ("vrtacak" with a "Vrtačka" in the group, Czech, phone width), the book covers (phone width, dark mode, ISBN 9780441013593) and *Change email* (pending state, cancel, confirm page; `preview_logs` search "change-email?token="); `lendloop-cleanup-demo` for the warning email and the deletion in the log.
-2. A live instance: the owner creates the Render, Neon and mail accounts (an SMTP provider, or Resend with a verified domain and an API key for `MAIL_TRANSPORT=http`) and follows docs/DEPLOY.md; then check the sign-up email (try SMTP port 2525 first; if it times out, switch to `http`) and the client IP in the login-limit log. If reminders get skipped while asleep: a scheduled wake-up request.
-3. Request emails: lapses already come as one email per person per action (3ac); new requests are still one email each. Maybe a daily digest of new requests, if a group with many requests finds them noisy (a withdrawn request would then drop out of the digest instead of getting its own email).
-4. Search: typo results next to real matches as a lower SearchRank tier, if a check with real group data shows they don't flood short searches.
+1. A live instance: the owner creates the Render, Neon and mail accounts (an SMTP provider, or Resend with a verified domain and an API key for `MAIL_TRANSPORT=http`) and follows docs/DEPLOY.md; then check the sign-up email (try SMTP port 2525 first; if it times out, switch to `http`) and the client IP in the login-limit log. If reminders get skipped while asleep: a scheduled wake-up request.
+2. Request emails: lapses already come as one email per person per action (3ac); new requests are still one email each. Maybe a daily digest of new requests, if a group with many requests finds them noisy (a withdrawn request would then drop out of the digest instead of getting its own email).
+3. Search: typo results next to real matches as a lower SearchRank tier, if a check with real group data shows they don't flood short searches.
