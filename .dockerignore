@@ -1,0 +1,7 @@
+# Only what the build needs goes into the image: no local database, env files or build output.
+*
+!mvnw
+!pom.xml
+!.mvn/
+!src/
+.mvn/wrapper/maven-wrapper.jar

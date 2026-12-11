@@ -130,7 +130,7 @@ Open http://localhost:8080, create an account and add some things. Data is kept 
 | `OPENLIBRARY_USER_AGENT` | `Lendloop/0.1 (+https://github.com/Gallileee/lendloop)` | Sent with ISBN lookups. Open Library asks regular API users to name their app and a contact, so add your email when you deploy |
 | `OPENLIBRARY_BASE_URL` | `https://openlibrary.org` | Where ISBN lookups go |
 | `COVERS_BASE_URL` | `https://covers.openlibrary.org` | Where browsers load book covers from (for users who turned them on). Empty: covers are off for everyone |
-| `LOGIN_MAX_FAILURES_PER_EMAIL` / `LOGIN_MAX_FAILURES_PER_IP` / `LOGIN_WINDOW` | `5` / `30` / `15m` | Failed-login limits. Behind a reverse proxy, also set `server.forward-headers-strategy=framework`, or every user shares the proxy's IP |
+| `LOGIN_MAX_FAILURES_PER_EMAIL` / `LOGIN_MAX_FAILURES_PER_IP` / `LOGIN_WINDOW` | `5` / `30` / `15m` | Failed-login limits. Behind a reverse proxy the client IP must come from `X-Forwarded-For`, or every user shares the proxy's IP; the `prod` profile does that (see [Deploy](#deploy)) |
 | `REMINDERS_CRON` | `0 0 8 * * *` | When the reminder job runs (Spring cron, server time zone); `-` turns it off |
 | `UNCONFIRMED_CLEANUP_CRON` / `UNCONFIRMED_DELETE_AFTER` / `UNCONFIRMED_WARNING_PERIOD` | `0 30 3 * * *` / `30d` / `7d` | When the unconfirmed-account job runs (`-` turns it off), how long after sign-up an unused unconfirmed account is deleted, and how long before that it is warned (must be shorter) |
 
@@ -141,6 +141,12 @@ docker compose up -d
 ```
 
 Then set the variables from [.env.example](.env.example) and run the app as above. Never commit a real `.env`.
+
+## Deploy
+
+The `Dockerfile` builds one container that runs with the `prod` profile. That profile refuses to start without a PostgreSQL database, a mail server, an `https://` `BASE_URL` and `UNSUBSCRIBE_SECRET`, listing everything that's missing at once; it also makes the session cookie `Secure`, reads the client IP from a private-network proxy's `X-Forwarded-For`, and stops waiting for an unreachable mail server after 10 seconds. CI builds the image on every pull request and runs it against PostgreSQL and Mailpit ([scripts/container-smoke.sh](scripts/container-smoke.sh)).
+
+[docs/DEPLOY.md](docs/DEPLOY.md) walks through a free setup: Render (from [render.yaml](render.yaml)), a Neon database and an SMTP provider, including the free plan's limits (the instance sleeps, so a daily job can be skipped; Render's free plan blocks the usual SMTP ports).
 
 ## Tests
 
@@ -167,6 +173,7 @@ The HTTP tests extend `WebTest`. It deliberately has **no test transaction**: ea
 - `RequestEmailTests`: borrow-request emails over HTTP with a mocked `JavaMailSender`: the owner's email with the message (and without one), a message can't add lines, the borrower's email on approve (with the date) and decline, Czech texts, the owner's email on withdrawing (in their language) and none when they never got the request email (emails off at the time, or the mail server down) or have turned these off since, the record of the owner's email kept when the request is answered, nothing on a refused request, nobody emailed who turned these off or hasn't confirmed their address, and a mail server that is down doesn't undo the request.
 - `OutsideLoanTests`: lending to someone outside the app over HTTP: the form on My things, name clean-up, how it shows on My things, Loans and the group page (members don't see the name), returning and lending again, input limits, one active loan per item, owner-only (404), the database's "exactly one borrower" checks, and earlier names suggested (per owner) and reused with their spelling.
 - `UnsubscribeLinksTest`: the signed links on their own: accepted for the right user and list only, another secret or a cut-off signature rejected, malformed parameters (parameterized), too short a secret refused at startup, and a random secret per run.
+- `ProductionCheckTest` (no Spring): the `prod` profile's startup check refuses an H2 database (file or memory), no mail server, a `BASE_URL` that isn't `https://` (any case), a blank `UNSUBSCRIBE_SECRET`, and names all four at once; it runs only with the `prod` profile, as a listener on the prepared environment (before any bean, so no database is touched).
 - `UnsubscribeTests`: the link over HTTP, logged out: GET only asks, the button turns off just that list, the mail provider's one-click POST works without a CSRF token and can be repeated, forged links and deleted accounts get 404, and other POSTs still need a CSRF token.
 - `PasswordResetTests`: the whole reset over HTTP with a mocked `Mailer`: the emailed link sets a new password (the old one stops working), a link works once, an unknown email gets the same answer and no email, a newer link replaces the older one, expired links, only the hash stored, password rules with the link still usable afterwards, malformed tokens, 3 requests an hour, a failed email looking the same (and rolled back), a reset ending a login pause, and CSRF.
 - `EmailVerificationTests`: sign-up emails a link that confirms the address (opening it alone doesn't), the email's text, a logged-in user going back to Settings, a link working once, broken/expired links, only the hash stored, the banner until confirmed, a newer link replacing the older, 3 resends an hour, no links once confirmed, a failing mail server still creating the account (and leaving no token), and login + CSRF on resend. `LoanReminderTests` checks that unconfirmed borrowers and owners get no emails, and `PasswordResetTests` that a reset confirms the address.
@@ -227,7 +234,7 @@ The code is organised by feature (`user`, `item`) rather than by layer, so every
 - Only the owner can mark a loan as returned. If they forget, it stays lent out.
 - A borrower outside the app is just a name, with no contact details, so their reminders go to the owner. Earlier names are suggested and a name typed in different case is merged, but a typo ("Granma") is still a new person.
 - Invite tokens are stored in plain text so the owner can see the link again. Anyone with read access to the database could use a link until it expires.
-- The invite expiry is shown in the server's time zone. Behind a reverse proxy, set `server.forward-headers-strategy=framework` so invite links use the public host and https.
+- The invite expiry is shown in the server's time zone. Behind a reverse proxy, run with the `prod` profile so invite links use https (see [Deploy](#deploy)).
 - Deleting a big group sends its lapse emails one after another in the request thread, so the confirmation can take a few seconds with a slow mail server.
 - Closing requests and answering one aren't locked against each other: an owner who approves a request in the same instant the borrower leaves can still lend it (no `@Version` column on loans).
 - Sign-up says when an email is already registered, which reveals that the account exists. That's acceptable for an app between friends, but it should change before a public launch.
@@ -245,8 +252,8 @@ The code is organised by feature (`user`, `item`) rather than by layer, so every
 
 1. ~~Accounts and your own items~~ (done)
 2. ~~**Groups and loans:** invite links, membership; ask to borrow, lend with a due date or decline, withdraw, mark returned~~ (done)
-3. **Reminders and more:** ~~a daily job emails borrowers about due and overdue loans (Mailpit locally)~~ (done); ~~email settings and an overdue notice for the owner~~ (done); ~~record a loan to someone outside the app~~ (done); ~~fill in book details from an ISBN via Open Library~~ (done); ~~search and filter on the group page~~ (done); ~~one-click unsubscribe from emails (RFC 8058)~~ (done); ~~failed-login limits~~ (done); ~~password reset by email~~ (done); ~~change password, log out other sessions~~ (done); ~~email confirmation at sign-up~~ (done); ~~group management: rename, remove members, hand over, delete~~ (done); ~~Czech translation of all pages~~ (done); ~~Czech emails~~ (done); ~~accent-insensitive search~~ (done); ~~book covers (opt-in)~~ (done); ~~change email~~ (done); ~~delete unused unconfirmed accounts~~ (done); ~~borrow requests and answers by email~~ (done); ~~withdrawals by email~~ (done); ~~close requests when people stop sharing a group~~ (done); ~~lapsed requests by email~~ (done); deployment next.
-4. Later: photos, installable PWA, iCal feed of due dates, deployment.
+3. **Reminders and more:** ~~a daily job emails borrowers about due and overdue loans (Mailpit locally)~~ (done); ~~email settings and an overdue notice for the owner~~ (done); ~~record a loan to someone outside the app~~ (done); ~~fill in book details from an ISBN via Open Library~~ (done); ~~search and filter on the group page~~ (done); ~~one-click unsubscribe from emails (RFC 8058)~~ (done); ~~failed-login limits~~ (done); ~~password reset by email~~ (done); ~~change password, log out other sessions~~ (done); ~~email confirmation at sign-up~~ (done); ~~group management: rename, remove members, hand over, delete~~ (done); ~~Czech translation of all pages~~ (done); ~~Czech emails~~ (done); ~~accent-insensitive search~~ (done); ~~book covers (opt-in)~~ (done); ~~change email~~ (done); ~~delete unused unconfirmed accounts~~ (done); ~~borrow requests and answers by email~~ (done); ~~withdrawals by email~~ (done); ~~close requests when people stop sharing a group~~ (done); ~~lapsed requests by email~~ (done); ~~ready to deploy: container image, prod profile, Render Blueprint~~ (done); a live instance next.
+4. Later: photos, installable PWA, iCal feed of due dates.
 
 The detailed progress log is in [PROGRESS.md](PROGRESS.md).
 
