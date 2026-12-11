@@ -76,6 +76,11 @@ a { color: var(--accent); }
   padding: 16px;
 }
 
+/* The card's padding is the only space at its edges: a paragraph first or last in a card
+   otherwise adds its own 1em margin on that side only. */
+.card > :first-child { margin-top: 0; }
+.card > :last-child { margin-bottom: 0; }
+
 .form { display: grid; gap: 16px; margin: 16px 0; }
 .form label { display: grid; gap: 4px; font-weight: 600; }
 .form label .hint, .form label .muted { font-weight: 400; }
@@ -167,6 +172,8 @@ input:focus-visible, select:focus-visible, textarea:focus-visible, .button:focus
 .item-description { margin: 8px 0 0; color: var(--muted); overflow-wrap: anywhere; white-space: pre-line; }
 .item-actions { display: flex; gap: 8px; align-items: flex-start; flex-shrink: 0; }
 .item-actions form { margin: 0; }
+/* Your own free item in a group has no actions; the empty box would still add the gap below it. */
+.item-actions:not(:has(*)) { display: none; }
 
 .tag, .status { padding: 2px 8px; border-radius: 999px; border: 1px solid var(--border); }
 .status-on { color: var(--accent); }

@@ -5,6 +5,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title th:text="${title} + ' · LendLoop'">LendLoop</title>
   <link rel="stylesheet" th:href="@{/css/app.css}">
+  <!-- Without an icon link browsers ask for /favicon.ico, which isn't there (a 404 in the console). -->
+  <link rel="icon" type="image/svg+xml" th:href="@{/favicon.svg}">
 </head>
 <body>
   <!-- The top bar, and below it a reminder to confirm the email address until that's done. -->

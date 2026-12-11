@@ -17,14 +17,14 @@ import org.springframework.security.web.header.writers.ReferrerPolicyHeaderWrite
 @Configuration
 public class SecurityConfig {
 
-	// Everything needs a login except sign-up, login and the stylesheet.
+	// Everything needs a login except sign-up, login, the stylesheet and the icon.
 	// CSRF protection stays on; Thymeleaf adds the token to every POST form.
 	@Bean
 	SecurityFilterChain securityFilterChain(HttpSecurity http, LoginThrottle loginThrottle, AppUserRepository users)
 			throws Exception {
 		http
 			.authorizeHttpRequests(auth -> auth
-				.requestMatchers("/login", "/register", "/css/**", "/error").permitAll()
+				.requestMatchers("/login", "/register", "/css/**", "/favicon.svg", "/error").permitAll()
 				// Getting back into an account without its password.
 				.requestMatchers("/forgot-password", "/forgot-password/sent", "/reset-password").permitAll()
 				// Confirmation links (sign-up, email change) may be opened in a browser that isn't logged in.

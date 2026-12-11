@@ -117,7 +117,10 @@
           <span class="field-error" th:if="${#fields.hasErrors('newEmail')}" th:errors="*{newEmail}"></span>
         </label>
         <label><th:block th:text="#{settings.password.current}">Current password</th:block>
-          <input type="password" th:field="*{currentPassword}" autocomplete="current-password" required
+          <!-- Its own id: the password form below has a currentPassword field too, and th:field
+               would give both inputs that same id. -->
+          <input type="password" th:field="*{currentPassword}" id="email-current-password"
+                 autocomplete="current-password" required
                  th:attr="aria-invalid=${#fields.hasErrors('currentPassword')}">
           <span class="field-error" th:if="${#fields.hasErrors('currentPassword')}" th:errors="*{currentPassword}"></span>
         </label>
