@@ -4,6 +4,7 @@ import io.github.gallileee.lendloop.group.GroupMemberRepository;
 import io.github.gallileee.lendloop.group.MembershipEndListener;
 import java.time.Clock;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.Collection;
 import java.util.HashMap;
 import java.util.List;
@@ -24,6 +25,7 @@ import org.springframework.transaction.annotation.Transactional;
 // still together in another group stay open too. Each of the two who didn't cause it (the actor:
 // the leaver, or the group owner who removed someone or deleted the group) is told by email once
 // the transaction commits (RequestEmails); the owner only if they were emailed about the request.
+// Each person gets one email per action, listing all their closed requests.
 @Component
 class LapsedRequests implements MembershipEndListener {
 
@@ -53,6 +55,7 @@ class LapsedRequests implements MembershipEndListener {
 		// Several requests between the same two people need one check, not one each.
 		Map<List<Long>, Boolean> together = new HashMap<>();
 		int closed = 0;
+		List<RequestEvent> lapses = new ArrayList<>();
 		for (Loan loan : open) {
 			Long borrowerId = loan.getBorrower().getId();
 			Long ownerId = loan.getItem().getOwner().getId();
@@ -62,14 +65,18 @@ class LapsedRequests implements MembershipEndListener {
 				loan.lapse(now);
 				closed++;
 				if (!ownerId.equals(actorId)) {
-					events.publishEvent(new RequestEvent(loan.getId(), RequestEvent.Kind.LAPSED_TO_OWNER));
+					lapses.add(new RequestEvent(loan.getId(), RequestEvent.Kind.LAPSED_TO_OWNER));
 				}
 				if (!borrowerId.equals(actorId)) {
-					events.publishEvent(new RequestEvent(loan.getId(), RequestEvent.Kind.LAPSED_TO_BORROWER));
+					lapses.add(new RequestEvent(loan.getId(), RequestEvent.Kind.LAPSED_TO_BORROWER));
 				}
 			}
 		}
 		loans.flush();
+		// One event for the whole action, so each person gets one email for all their requests.
+		if (!lapses.isEmpty()) {
+			events.publishEvent(new RequestsLapsed(lapses));
+		}
 		return closed;
 	}
 }
