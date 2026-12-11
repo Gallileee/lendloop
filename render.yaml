@@ -1,0 +1,35 @@
+# Render Blueprint: one free web service built from the Dockerfile. The database is not created
+# here: Render's free PostgreSQL is deleted 30 days after creation, so use a free Neon database
+# (or any PostgreSQL) and paste its JDBC URL. Step by step: docs/DEPLOY.md.
+services:
+  - type: web
+    name: lendloop
+    runtime: docker
+    plan: free
+    region: frankfurt
+    healthCheckPath: /login
+    envVars:
+      # Asked for when the Blueprint is created (sync: false), never stored in Git.
+      - key: SPRING_DATASOURCE_URL
+        sync: false
+      - key: SPRING_DATASOURCE_USERNAME
+        sync: false
+      - key: SPRING_DATASOURCE_PASSWORD
+        sync: false
+      - key: SPRING_MAIL_HOST
+        sync: false
+      - key: SPRING_MAIL_PORT
+        value: "2525"
+      - key: SPRING_MAIL_USERNAME
+        sync: false
+      - key: SPRING_MAIL_PASSWORD
+        sync: false
+      - key: MAIL_FROM
+        sync: false
+      - key: BASE_URL
+        sync: false
+      - key: OPENLIBRARY_USER_AGENT
+        sync: false
+      # A random 256-bit value made by Render once; keep it, or links in sent emails stop working.
+      - key: UNSUBSCRIBE_SECRET
+        generateValue: true

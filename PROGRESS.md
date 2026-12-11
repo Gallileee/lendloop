@@ -1,5 +1,28 @@
 # Progress log
 
+## 2026-12-11: Milestone 3ab, ready to deploy
+
+Why: next step 2. Nothing in the repo said how to run Lendloop anywhere but a laptop, and a deployment with a missing setting would still start: data in an H2 file the next redeploy wipes, sign-up confirmations only in the log, links in emails pointing at localhost, unsubscribe links that break on every restart. Behind a host's proxy, every user would also share the proxy's IP, so 30 failed logins from anyone would pause logins for everybody.
+
+Design: a `prod` profile (the Dockerfile turns it on). `ProductionCheck` (`@Profile("prod")`) lists every missing setting and stops startup, so a deployment is fixed in one round. `application-prod.properties`: Tomcat's `native` forwarded headers (trusts `X-Forwarded-For` / `-Proto` only from private-network addresses, so a client can't fake its IP; `framework` would trust anyone), `Secure` session cookie, 10-second SMTP timeouts (emails are sent in the request thread and JavaMail waits forever by default), STARTTLS when offered. A multi-stage `Dockerfile` (JDK build, JRE run, non-root user, heap at 75 % of the container's memory). CI job `container` runs `scripts/container-smoke.sh`. `render.yaml` for a free Render web service; the database is Neon's free tier, because Render's free PostgreSQL is deleted after 30 days. Plan: `docs/plans/2026-12-11-deploy-ready.md`. Guide: `docs/DEPLOY.md`.
+
+Acceptance criteria: see the plan (five, from "names every problem at once" to the guide).
+
+Done:
+- `ProductionCheck`, `application-prod.properties`, `Dockerfile`, `.dockerignore`, `scripts/container-smoke.sh`, CI job `container`, `render.yaml`, `docs/DEPLOY.md`, README *Deploy* section.
+- Tests: `ProductionCheckTest` (6).
+
+Verified:
+- `./mvnw test`: 456 tests, 0 failures, 7 skipped (PostgreSQL / Docker; CI runs them).
+- The real jar with `SPRING_PROFILES_ACTIVE=prod` and no settings: exit 1, all four problems listed.
+- The image and the smoke test run only in CI (no Docker on the dev machine); see the PR's checks.
+
+Not verified: a live deployment (needs the owner's Render, Neon and mail accounts); whether Render's free plan lets SMTP port 2525 through (it blocks 25, 465 and 587 since September 2025, https://render.com/changelog/free-web-services-will-no-longer-allow-outbound-traffic-to-smtp-ports); which addresses Render's proxy uses (DEPLOY.md step 4 checks it).
+
+Trade-offs and limits:
+- The free instance sleeps after 15 idle minutes, so the 08:00 reminder job can be skipped (DEPLOY.md).
+- If SMTP is blocked on the free plan, emails need a paid instance or an HTTP mail API (not built).
+
 ## 2026-12-10: Milestone 3aa, lapsed requests by email
 
 Why: next step 3 (first half). Since 3z a request closes when its two people stop sharing a group, but only the person who caused it saw that (in the confirmation). A borrower whose owner removed them, or an owner whose borrower left, learned it only by opening *History*. An owner emailed about a request could still be keeping the thing aside, and a borrower could be waiting for an answer that will never come. The same rule as 3y: news that ends an earlier email goes out in the same channel.
@@ -913,6 +936,6 @@ Not verified locally: the PostgreSQL test (needs Docker). CI runs it.
 ## Next steps (in order)
 
 1. Browser checks: `lendloop-memory-demo` for the typo note ("vrtacak" with a "Vrtačka" in the group, Czech, phone width), the book covers (phone width, dark mode, ISBN 9780441013593) and *Change email* (pending state, cancel, confirm page; `preview_logs` search "change-email?token="); `lendloop-cleanup-demo` for the warning email and the deletion in the log.
-2. Deployment on a free tier (set `UNSUBSCRIBE_SECRET` and a mail server).
+2. A live instance: the owner creates the Render, Neon and mail accounts and follows docs/DEPLOY.md; then check sign-up email (SMTP port 2525 on Render's free plan) and the client IP in the login-limit log. If SMTP is blocked: an HTTP mail API sender. If reminders get skipped while asleep: a scheduled wake-up request.
 3. Request emails: maybe a daily digest instead of one email per request, if a group with many requests finds them noisy (a withdrawn request would then drop out of the digest instead of getting its own email).
 4. Search: typo results next to real matches as a lower SearchRank tier, if a check with real group data shows they don't flood short searches.

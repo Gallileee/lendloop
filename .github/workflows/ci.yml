@@ -23,3 +23,18 @@ jobs:
       # GitHub's Ubuntu runners have Docker, so PostgresMigrationTest runs here on real PostgreSQL.
       - name: Build and test
         run: ./mvnw -B verify
+
+  # The image a host would run (Dockerfile), with the prod profile, against PostgreSQL and Mailpit.
+  container:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build the image
+        run: docker build -t lendloop:ci .
+      - name: Smoke test
+        run: bash scripts/container-smoke.sh lendloop:ci
+      - name: App log
+        if: always()
+        run: cat app.log 2>/dev/null || true
