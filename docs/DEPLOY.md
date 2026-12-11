@@ -1,7 +1,8 @@
 # Deploying Lendloop
 
 Lendloop runs as one container (`Dockerfile`) with the `prod` profile. It needs three things from
-outside: a PostgreSQL database, an SMTP server and a public HTTPS address. If any of them is
+outside: a PostgreSQL database, a way to send email (an SMTP server or Resend's HTTP API) and a
+public HTTPS address. If any of them is
 missing, the container stops at startup and lists what to set:
 
 ```
@@ -14,7 +15,7 @@ CI builds the same image on every pull request and runs it against PostgreSQL an
 (`scripts/container-smoke.sh`): a bare start must fail, a sign-up must reach the mail server, the
 session cookie must be `Secure`, and the login limits must see the client IP behind a proxy.
 
-## A free setup: Render + Neon + an SMTP provider
+## A free setup: Render + Neon + a mail provider
 
 The plan below costs nothing. Each step needs an account, which the person deploying creates.
 
@@ -23,18 +24,29 @@ The plan below costs nothing. Each step needs an account, which the person deplo
    `jdbc:postgresql://<host>/<database>?sslmode=require`. User and password go in their own
    variables. Flyway creates the tables on the first start.
    Render's own free PostgreSQL would also work, but it is deleted 30 days after creation.
-2. **Mail.** Any SMTP provider with a free plan and a sender address you control. Render's free
-   web services can't reach SMTP ports 25, 465 and 587 (since September 2025), so use a provider
-   that also listens on port **2525** (the Blueprint sets that port). Whether Render lets 2525
-   through on the free plan has not been tried yet: if sign-up emails fail with a timeout in the log,
-   the options are a paid Render instance or a provider's HTTP API (not built yet).
+2. **Mail.** Render's free web services can't reach SMTP ports 25, 465 and 587 (since September
+   2025). Two options, chosen with `MAIL_TRANSPORT`:
+   - **`smtp`** (the default): any SMTP provider with a free plan and a sender address you control,
+     that also listens on port **2525** (the Blueprint sets that port). Whether Render lets 2525
+     through on the free plan has not been tried yet: if sign-up emails fail with a timeout in the
+     log, switch to `http`.
+   - **`http`**: [Resend](https://resend.com)'s HTTP API over HTTPS (port 443), which no host
+     blocks. Free plan: 3,000 emails a month, 100 a day. At Resend, add and verify your domain
+     (a few DNS records, which also set up DKIM, so Gmail trusts the one-click unsubscribe), then
+     create an API key with *Sending access*. Set `MAIL_TRANSPORT=http`, `RESEND_API_KEY` to the key
+     and `MAIL_FROM` to an address on the verified domain; leave `SPRING_MAIL_*` empty. The app
+     posts each email to `https://api.resend.com/emails`
+     ([API reference](https://resend.com/docs/api-reference/emails/send-email)), with the same
+     plain text and `List-Unsubscribe` headers as over SMTP.
 3. **App (Render, free web service).** In Render: *New → Blueprint*, pick this repository. Render
    reads `render.yaml` and asks for each variable:
 
    | Variable | Value |
    |---|---|
    | `SPRING_DATASOURCE_URL` / `_USERNAME` / `_PASSWORD` | from step 1 |
-   | `SPRING_MAIL_HOST` / `_USERNAME` / `_PASSWORD` | from step 2 |
+   | `MAIL_TRANSPORT` | `smtp` or `http` (step 2) |
+   | `SPRING_MAIL_HOST` / `_USERNAME` / `_PASSWORD` | from step 2, for `smtp`; empty for `http` |
+   | `RESEND_API_KEY` | from step 2, for `http`; empty for `smtp` |
    | `MAIL_FROM` | `Lendloop <you@your-domain>` (an address the provider lets you send from) |
    | `BASE_URL` | `https://<service-name>.onrender.com` (Render shows it once the service exists; set it, then redeploy) |
    | `OPENLIBRARY_USER_AGENT` | `Lendloop/0.1 (you@your-domain)`: Open Library asks for a contact |
@@ -63,7 +75,8 @@ addresses, set `SERVER_TOMCAT_REMOTEIP_INTERNAL_PROXIES` to a regular expression
   avoids that.
 - 512 MB of memory: the image limits the Java heap to 75 % of it (`-XX:MaxRAMPercentage=75`).
 - Emails are sent while the page waits; the `prod` profile gives up on an unreachable mail server
-  after 10 seconds instead of hanging.
+  after 10 seconds instead of hanging. The `http` transport has the same 10-second limit (in every
+  profile), and an error answer from Resend is logged like an SMTP failure.
 
 ## Any other host
 

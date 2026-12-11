@@ -12,25 +12,40 @@ import org.springframework.mail.javamail.JavaMailSender;
 import org.springframework.mail.javamail.MimeMessageHelper;
 import org.springframework.stereotype.Component;
 
-// Sends the app's plain-text emails. Spring Boot only creates a JavaMailSender when
-// spring.mail.host is set; without one (the local default) the email is written to the log
-// instead, so the app runs without a mail server.
+// Sends the app's plain-text emails; every email of the app goes through send(). Two transports
+// (lendloop.mail.transport):
+// - smtp (the default): Spring Boot only creates a JavaMailSender when spring.mail.host is set;
+//   without one (the local default) the email is written to the log instead, so the app runs
+//   without a mail server.
+// - http: Resend's HTTP API (ResendMailSender), for hosts that block SMTP ports.
 @Component
 public class Mailer {
 
 	private static final Logger log = LoggerFactory.getLogger(Mailer.class);
 
 	private final ObjectProvider<JavaMailSender> mailSender;
+	private final ResendMailSender httpSender;
 	private final String from;
 
-	public Mailer(ObjectProvider<JavaMailSender> mailSender, @Value("${lendloop.mail.from}") String from) {
+	public Mailer(ObjectProvider<JavaMailSender> mailSender, ObjectProvider<ResendMailSender> httpSender,
+			@Value("${lendloop.mail.transport:smtp}") String transport, @Value("${lendloop.mail.from}") String from) {
+		// A typo must not quietly turn emails into log lines. Empty (MAIL_TRANSPORT set to "") is smtp.
+		if (!transport.isBlank() && !transport.equals("smtp") && !transport.equals("http")) {
+			throw new IllegalStateException("lendloop.mail.transport (MAIL_TRANSPORT) must be smtp or http, not \""
+					+ transport + "\"");
+		}
 		this.mailSender = mailSender;
+		this.httpSender = httpSender.getIfAvailable();
 		this.from = from;
 	}
 
 	// `unsubscribeUrl` is for notifications (RFC 8058 headers); null for emails someone asked
 	// for, like a password reset, which must not be unsubscribable.
 	public void send(String to, String subject, String text, String unsubscribeUrl) throws MailException {
+		if (httpSender != null) {
+			httpSender.send(from, to, subject, text, unsubscribeUrl);
+			return;
+		}
 		JavaMailSender sender = mailSender.getIfAvailable();
 		if (sender == null) {
 			log.info("Mail is not configured (spring.mail.host), so not sending:\nTo: {}\nSubject: {}\n\n{}", to,

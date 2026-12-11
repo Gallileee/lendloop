@@ -26,23 +26,35 @@ public class ProductionCheck implements ApplicationListener<ApplicationEnvironme
 		if (!env.acceptsProfiles(Profiles.of("prod"))) {
 			return;
 		}
-		List<String> problems = problems(env.getProperty("spring.datasource.url"), env.getProperty("spring.mail.host"),
-				env.getProperty("lendloop.base-url"), env.getProperty("lendloop.unsubscribe.secret"));
+		List<String> problems = problems(env.getProperty("spring.datasource.url"),
+				env.getProperty("lendloop.mail.transport"), env.getProperty("spring.mail.host"),
+				env.getProperty("lendloop.mail.resend.api-key"), env.getProperty("lendloop.base-url"),
+				env.getProperty("lendloop.unsubscribe.secret"));
 		if (!problems.isEmpty()) {
 			throw new IllegalStateException("Lendloop can't start with the prod profile:\n - "
 					+ String.join("\n - ", problems) + "\nSee docs/DEPLOY.md.");
 		}
 	}
 
-	static List<String> problems(String datasourceUrl, String mailHost, String baseUrl, String unsubscribeSecret) {
+	// `mailTransport` smtp needs a mail server, http an API key (see Mailer); unset means smtp.
+	static List<String> problems(String datasourceUrl, String mailTransport, String mailHost, String resendApiKey,
+			String baseUrl, String unsubscribeSecret) {
 		List<String> problems = new ArrayList<>();
 		if (blank(datasourceUrl) || datasourceUrl.startsWith("jdbc:h2:")) {
 			problems.add("SPRING_DATASOURCE_URL must point at PostgreSQL: the default H2 database lives on the "
 					+ "container's disk, which a redeploy wipes");
 		}
-		if (blank(mailHost)) {
+		String transport = blank(mailTransport) ? "smtp" : mailTransport;
+		if (transport.equals("smtp") && blank(mailHost)) {
 			problems.add("SPRING_MAIL_HOST is not set: sign-up confirmations and password resets would only "
-					+ "reach the log");
+					+ "reach the log (or set MAIL_TRANSPORT=http and RESEND_API_KEY to send through Resend)");
+		}
+		else if (transport.equals("http") && blank(resendApiKey)) {
+			problems.add("RESEND_API_KEY is not set: MAIL_TRANSPORT=http sends emails through Resend's API, "
+					+ "which needs a key");
+		}
+		else if (!transport.equals("smtp") && !transport.equals("http")) {
+			problems.add("MAIL_TRANSPORT must be smtp or http, not \"" + transport + "\"");
 		}
 		if (blank(baseUrl) || !baseUrl.strip().toLowerCase(Locale.ROOT).startsWith("https://")) {
 			problems.add("BASE_URL must be the app's public https:// address (used in links in emails)");

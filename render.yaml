@@ -16,6 +16,13 @@ services:
         sync: false
       - key: SPRING_DATASOURCE_PASSWORD
         sync: false
+      # Emails: either SMTP (MAIL_TRANSPORT=smtp, the SPRING_MAIL_* variables) or Resend's HTTP API
+      # (MAIL_TRANSPORT=http, RESEND_API_KEY), for when Render's free plan blocks SMTP. Leave the
+      # other option's variables empty. docs/DEPLOY.md step 2.
+      - key: MAIL_TRANSPORT
+        value: smtp
+      - key: RESEND_API_KEY
+        sync: false
       - key: SPRING_MAIL_HOST
         sync: false
       - key: SPRING_MAIL_PORT
