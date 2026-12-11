@@ -1,5 +1,28 @@
 # Progress log
 
+## 2026-12-11: Milestone 3ad, emails over an HTTP API
+
+Why: next step 2. Render's free web services block outbound SMTP on ports 25, 465 and 587 since September 2025, and whether 2525 gets through is untested. 3ab left "a paid instance or an HTTP mail API (not built)" as the way out; without one, a free deployment could end up sending no sign-up confirmations or password resets at all.
+
+Design: every email already goes through `Mailer.send(to, subject, text, unsubscribeUrl)`, so the new transport plugs in there and covers all of them (confirmation, password reset, email change, unconfirmed-account warning, reminders, owner notices, request emails, lapse emails and digests). `MAIL_TRANSPORT` (`lendloop.mail.transport`): `smtp` (default, unchanged) or `http`. With `http`, `ResendMailSender` (`@ConditionalOnProperty`) POSTs each email to Resend's `/emails` (https://resend.com/docs/api-reference/emails/send-email) with `Authorization: Bearer RESEND_API_KEY`: `from` (`MAIL_FROM` as it is), `to` (one address), `subject`, `text`, and `headers` with `List-Unsubscribe` / `List-Unsubscribe-Post` exactly as over SMTP, only on notifications. No `html`: the app sends only plain text. `RestClient` on the JDK client with 10-second connect and read timeouts, like the SMTP ones. A non-2xx answer, a timeout or no connection becomes a `MailSendException` (with the status and the provider's message, shortened, never the key), so every existing `catch (MailException e)` works unchanged. Resend over Brevo and Postmark: `MAIL_FROM` goes in as it is, headers are a plain object, a standard bearer token, and the free plan (3,000 emails a month, 100 a day) fits a friend-group library. `http` without a key, or an unknown transport value, stops the app at startup. `ProductionCheck`: `http` needs `RESEND_API_KEY` and no longer `SPRING_MAIL_HOST`. Plan: `docs/plans/2026-12-11-http-mail.md`.
+
+Acceptance criteria: see the plan (six, from "default unchanged" to the docs).
+
+Done:
+- `ResendMailSender`, `Mailer` (picks it, validates the transport), `ProductionCheck` (transport + key), `application.properties` (`MAIL_TRANSPORT`, `RESEND_API_KEY`, `RESEND_BASE_URL`), `render.yaml`, `docs/DEPLOY.md` (both options in step 2), README, `.env.example`.
+- Tests: `ResendMailSenderTest` (10), `HttpMailTransportTests` (3, the whole app against a local `com.sun.net.httpserver` fake of Resend, with an SMTP host set that nobody listens on), `MailerTest` (3), `ProductionCheckTest` 9 -> 13. No test calls Resend.
+
+Verified:
+- `./mvnw test`: 487 tests, 0 failures, 7 skipped (PostgreSQL / Docker; CI runs them).
+- Mutation checks with a script (each file restored from a backup copy): 17/17 killed: Mailer ignoring the HTTP sender, any transport accepted, no `List-Unsubscribe`, no `List-Unsubscribe-Post`, no `Bearer`, error statuses not mapped (catch removed), network errors not mapped, no read timeout, empty `headers` sent, a blank key allowed, a 30-second timeout, long error pages not shortened; in `ProductionCheck`: no key needed for `http`, a mail host needed for `http`, an unknown transport accepted, an unset transport not treated as `smtp`, the transport property not read.
+
+Not verified: a real email through Resend (needs the owner's account, API key and verified domain); that Gmail shows its unsubscribe button for mail sent this way (needs DKIM on the verified domain, which Resend sets up with the domain's DNS records).
+
+Trade-offs and limits:
+- One provider, not a pluggable list: another API means another small sender class.
+- The free plan's 100 emails a day: a big reminder morning could hit it; the failures are logged and the reminders are retried on the next run, as with an SMTP failure.
+- No `Idempotency-Key`: the app never retries a send by itself, so there is nothing to deduplicate.
+
 ## 2026-12-11: Milestone 3ac, one lapse email per person
 
 Why: next step 3, the half the 3aa entry left open. Since 3aa each lapsed request sends its own email, so when Sam leaves a group with three requests to Alex, Alex gets three emails a second apart, and when a group is deleted the same person can get one as a borrower and another as an owner. That is noise about a single event (one leave), and it makes the actual news ("these are all off") harder to read than one list.
@@ -963,6 +986,6 @@ Not verified locally: the PostgreSQL test (needs Docker). CI runs it.
 ## Next steps (in order)
 
 1. Browser checks: `lendloop-memory-demo` for the typo note ("vrtacak" with a "Vrtačka" in the group, Czech, phone width), the book covers (phone width, dark mode, ISBN 9780441013593) and *Change email* (pending state, cancel, confirm page; `preview_logs` search "change-email?token="); `lendloop-cleanup-demo` for the warning email and the deletion in the log.
-2. A live instance: the owner creates the Render, Neon and mail accounts and follows docs/DEPLOY.md; then check sign-up email (SMTP port 2525 on Render's free plan) and the client IP in the login-limit log. If SMTP is blocked: an HTTP mail API sender. If reminders get skipped while asleep: a scheduled wake-up request.
+2. A live instance: the owner creates the Render, Neon and mail accounts (an SMTP provider, or Resend with a verified domain and an API key for `MAIL_TRANSPORT=http`) and follows docs/DEPLOY.md; then check the sign-up email (try SMTP port 2525 first; if it times out, switch to `http`) and the client IP in the login-limit log. If reminders get skipped while asleep: a scheduled wake-up request.
 3. Request emails: lapses already come as one email per person per action (3ac); new requests are still one email each. Maybe a daily digest of new requests, if a group with many requests finds them noisy (a withdrawn request would then drop out of the digest instead of getting its own email).
 4. Search: typo results next to real matches as a lower SearchRank tier, if a check with real group data shows they don't flood short searches.
