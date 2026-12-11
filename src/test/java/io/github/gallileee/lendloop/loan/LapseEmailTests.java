@@ -203,10 +203,15 @@ class LapseEmailTests extends WebTest {
 
 		deleteFlat().andExpect(flash().attributeExists("message"));
 
-		assertThat(sent()).extracting(m -> m.getTo()[0], Sent::getSubject)
-			.containsExactlyInAnyOrder(
-					tuple("sam@example.com", "Your request for “Catan” was closed"),
-					tuple("sam@example.com", "Alex's request for “Two-person tent” was closed"));
+		// Sam is the borrower on one request and the owner on the other: one email with both.
+		Sent mail = onlyMailTo("sam@example.com");
+		assertThat(mail.getSubject()).isEqualTo("2 borrow requests were closed");
+		assertThat(mail.getText()).startsWith("Hi Sam,")
+			.contains("These borrow requests were closed, because you and the other person no longer share a group:\n\n"
+					+ "- Your request to Alex for “Catan”\n"
+					+ "- Alex's request for “Two-person tent”\n\n"
+					+ "You don't need to set aside what was asked for. If you still need something, ask its owner directly.")
+			.containsPattern("user=" + sam.getId() + "&list=REQUESTS&sig=");
 	}
 
 	@Test
@@ -264,6 +269,147 @@ class LapseEmailTests extends WebTest {
 		assertThat(toBorrower.getText())
 			.contains("Vaše žádost o „Two-person tent“ byla uzavřena, protože už nemáte společnou skupinu"
 					+ " s tím, kdo to půjčuje (Sam). Pokud to pořád potřebujete, domluvte se přímo.");
+	}
+
+	// The digest: one email per person per leave, remove or delete, whatever the number of requests.
+
+	@Test
+	void severalRequestsToTheSameOwnerMakeOneEmail() throws Exception {
+		Item drill = items.save(new Item(alex, "Drill", null, Category.TOOL, true));
+		ask(sam, catan);
+		ask(sam, drill);
+
+		leave(sam);
+
+		Sent mail = onlyMailTo("alex@example.com");
+		assertThat(mail.getSubject()).isEqualTo("2 borrow requests were closed");
+		assertThat(mail.getText()).startsWith("Hi Alex,")
+			.contains("These borrow requests were closed, because you and the other person no longer share a group:\n\n"
+					+ "- Sam's request for “Catan”\n"
+					+ "- Sam's request for “Drill”\n\n"
+					+ "You don't need to set aside what was asked for.\n\n")
+			.doesNotContain("ask its owner directly");
+	}
+
+	@Test
+	void aBorrowerRemovedWithSeveralRequestsGetsOneEmailWithOnlyTheBorrowersAdvice() throws Exception {
+		Item drill = items.save(new Item(alex, "Drill", null, Category.TOOL, true));
+		ask(sam, catan);
+		ask(sam, drill);
+
+		remove(sam);
+
+		Sent mail = onlyMailTo("sam@example.com");
+		assertThat(mail.getSubject()).isEqualTo("2 borrow requests were closed");
+		assertThat(mail.getText())
+			.contains("- Your request to Alex for “Catan”\n"
+					+ "- Your request to Alex for “Drill”\n\n"
+					+ "If you still need something, ask its owner directly.\n\n")
+			.doesNotContain("set aside");
+	}
+
+	@Test
+	void anOwnerEmailedAboutOnlyOneOfTheRequestsGetsTheSingleRequestEmail() throws Exception {
+		Item drill = items.save(new Item(alex, "Drill", null, Category.TOOL, true));
+		change(alex, a -> a.turnOff(EmailList.REQUESTS));
+		ask(sam, catan);
+		change(alex, a -> a.changeNotifyRequests(true));
+		ask(sam, drill);
+
+		leave(sam);
+
+		Sent mail = onlyMailTo("alex@example.com");
+		assertThat(mail.getSubject()).isEqualTo("Sam's request for “Drill” was closed");
+		assertThat(mail.getText()).contains("You and Sam no longer share a group, so Sam's request for “Drill” was closed.")
+			.doesNotContain("Catan");
+	}
+
+	@Test
+	void aRemovedMembersDigestListsBothRolesAndSkipsWhoTurnedThemOff() throws Exception {
+		Item drill = items.save(new Item(alex, "Drill", null, Category.TOOL, true));
+		Item lantern = items.save(new Item(sam, "Lantern", null, Category.OUTDOOR, true));
+		ask(sam, catan);
+		ask(sam, drill);
+		ask(kim, tent);
+		ask(kim, lantern);
+		change(kim, k -> k.turnOff(EmailList.REQUESTS));
+
+		remove(sam);
+
+		// Alex removed Sam, so Alex isn't told; Kim turned these off; Sam hears about the two
+		// requests to Alex. Kim's requests to Sam closed too, but Sam is the owner there and was
+		// emailed about them, so Sam's one email lists all four.
+		Sent mail = onlyMailTo("sam@example.com");
+		assertThat(mail.getSubject()).isEqualTo("4 borrow requests were closed");
+		assertThat(mail.getText())
+			.contains("- Your request to Alex for “Catan”\n"
+					+ "- Your request to Alex for “Drill”\n"
+					+ "- Kim's request for “Two-person tent”\n"
+					+ "- Kim's request for “Lantern”\n");
+	}
+
+	@Test
+	void aRecipientWhoTurnedTheseOffGetsNothingAndTheOtherStillGetsTheirs() throws Exception {
+		Item drill = items.save(new Item(alex, "Drill", null, Category.TOOL, true));
+		Item lantern = items.save(new Item(sam, "Lantern", null, Category.OUTDOOR, true));
+		ask(sam, catan);
+		ask(sam, drill);
+		ask(kim, tent);
+		ask(kim, lantern);
+		change(kim, k -> k.turnOff(EmailList.REQUESTS));
+
+		leave(sam);
+
+		Sent mail = onlyMailTo("alex@example.com");
+		assertThat(mail.getSubject()).isEqualTo("2 borrow requests were closed");
+		assertThat(mail.getText()).doesNotContain("tent").doesNotContain("Lantern");
+	}
+
+	@Test
+	void theDigestIsInTheRecipientsLanguageWithCzechPlurals() throws Exception {
+		change(sam, s -> s.changeLanguage(LanguageResolver.CZECH));
+		ask(sam, catan);
+		ask(alex, tent);
+
+		deleteFlat();
+
+		Sent mail = onlyMailTo("sam@example.com");
+		assertThat(mail.getSubject()).isEqualTo("2 žádosti o půjčení byly uzavřeny");
+		assertThat(mail.getText())
+			.contains("Tyto žádosti o půjčení byly uzavřeny, protože už nemáte s druhou stranou společnou skupinu:\n\n"
+					+ "- Vaše žádost o „Catan“ (půjčuje Alex)\n"
+					+ "- Žádost o „Two-person tent“ (Alex)\n\n"
+					+ "Nemusíte nic nikomu chystat. Pokud něco z toho pořád potřebujete, domluvte se přímo s tím, kdo to půjčuje.");
+	}
+
+	@Test
+	void fiveOrMoreRequestsUseTheOtherCzechPlural() throws Exception {
+		change(alex, a -> a.changeLanguage(LanguageResolver.CZECH));
+		ask(sam, catan);
+		for (String name : List.of("Drill", "Ladder", "Saw", "Projector")) {
+			ask(sam, items.save(new Item(alex, name, null, Category.TOOL, true)));
+		}
+
+		leave(sam);
+
+		Sent mail = onlyMailTo("alex@example.com");
+		assertThat(mail.getSubject()).isEqualTo("5 žádostí o půjčení bylo uzavřeno");
+		assertThat(mail.getText()).contains("- Žádost o „Catan“ (Sam)\n")
+			.contains("- Žádost o „Projector“ (Sam)\n\nNemusíte nic nikomu chystat.\n\n")
+			.doesNotContain("domluvte se přímo");
+	}
+
+	@Test
+	void aMailServerFailureForOnePersonDoesntStopTheNext() throws Exception {
+		ask(sam, catan);
+		ask(kim, tent);
+		doThrow(new MailSendException("connection refused")).doNothing()
+			.when(mailSender).send(any(MimeMessage.class));
+
+		leave(sam).andExpect(flash().attributeExists("message"));
+
+		assertThat(sent()).extracting(m -> m.getTo()[0])
+			.containsExactlyInAnyOrder("alex@example.com", "kim@example.com");
 	}
 
 	@Test

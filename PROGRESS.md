@@ -1,5 +1,32 @@
 # Progress log
 
+## 2026-12-11: Milestone 3ac, one lapse email per person
+
+Why: next step 3, the half the 3aa entry left open. Since 3aa each lapsed request sends its own email, so when Sam leaves a group with three requests to Alex, Alex gets three emails a second apart, and when a group is deleted the same person can get one as a borrower and another as an owner. That is noise about a single event (one leave), and it makes the actual news ("these are all off") harder to read than one list.
+
+Design: `LapsedRequests` no longer publishes a `RequestEvent` per recipient and request. It collects the same `LAPSED_TO_OWNER` / `LAPSED_TO_BORROWER` events and publishes one `RequestsLapsed` per leave, removal or deletion (none when nothing closed). `RequestEmails.sendLapses` handles it after commit, in a new transaction as before: each request goes through the same checks as a single email (still `LAPSED`, the owner only if `wasOwnerEmailed()`, the recipient's `mayBeEmailed(REQUESTS)`; now one shared `recipient()` helper), what is left is grouped by recipient in the order the requests were closed, and each recipient gets one email. One request: exactly the 3aa email. Two or more: `ReminderMailer.writeLapseDigest`, subject "2 borrow requests were closed" / "2 žádosti o půjčení byly uzavřeny" (Czech `choice`: 2-4, 5+), a line per request ("- Sam's request for “Catan”", "- Your request to Alex for “Catan”"), then the advice for each role that appears. A mail failure is caught per recipient, so one bad address doesn't stop the others, and nothing undoes the leave. Plan: `docs/plans/2026-12-11-lapse-digest.md`.
+
+Acceptance criteria:
+- Several requests closed by one action: one email per person listing them all; a person in both roles (after a delete) gets one email with both kinds of line and both pieces of advice.
+- Each request keeps the 3aa rules: the actor isn't told, the owner only about requests they were emailed about, nobody who turned these off.
+- One request left after the checks: the 3aa email, unchanged.
+- English and Czech, Czech plural for 2-4 and 5+.
+- A mail server that is down doesn't undo the leave, and one failed recipient doesn't stop the next.
+
+Done:
+- `RequestsLapsed` (new event), `LapsedRequests` publishes it once, `RequestEmails.sendLapses` + `Lapse` + `recipient()`, `ReminderMailer.writeLapseDigest` / `sendLapseDigest`, `mail.lapsedDigest.*` (English and Czech).
+- Tests: `LapseEmailTests` 9 -> 17. `deletingTheGroupEmailsOnlyThePeopleWhoDidntDeleteIt` now expects one email to Sam with both requests instead of two.
+
+Verified:
+- `./mvnw test`: 467 tests, 0 failures, 7 skipped (PostgreSQL / Docker; CI runs them).
+- Mutation checks with a script (green baseline first, each file restored from a backup copy): 12/12 killed: always a digest (even for one request), never a digest, grouping by request instead of recipient, a mail failure stopping the other recipients, no "was the owner emailed" check, no opt-out check, the owner's or the borrower's advice always (one each), roles swapped in the lines, a fixed count in the subject, the digest event never published, the actor told as the owner.
+
+Not verified: the digest in a real inbox (Mailpit). The tests read the `MimeMessage` the app hands to the mail server.
+
+Trade-offs and limits:
+- One email per action, not per day: someone who leaves two groups one after another can still cause two emails to the same person. A daily digest would merge those too, but would delay the news; next step 3.
+- The lines are in the order the requests were made (loan id), not grouped by person.
+
 ## 2026-12-11: Milestone 3ab, ready to deploy
 
 Why: next step 2. Nothing in the repo said how to run Lendloop anywhere but a laptop, and a deployment with a missing setting would still start: data in an H2 file the next redeploy wipes, sign-up confirmations only in the log, links in emails pointing at localhost, unsubscribe links that break on every restart. Behind a host's proxy, every user would also share the proxy's IP, so 30 failed logins from anyone would pause logins for everybody.
@@ -937,5 +964,5 @@ Not verified locally: the PostgreSQL test (needs Docker). CI runs it.
 
 1. Browser checks: `lendloop-memory-demo` for the typo note ("vrtacak" with a "Vrtačka" in the group, Czech, phone width), the book covers (phone width, dark mode, ISBN 9780441013593) and *Change email* (pending state, cancel, confirm page; `preview_logs` search "change-email?token="); `lendloop-cleanup-demo` for the warning email and the deletion in the log.
 2. A live instance: the owner creates the Render, Neon and mail accounts and follows docs/DEPLOY.md; then check sign-up email (SMTP port 2525 on Render's free plan) and the client IP in the login-limit log. If SMTP is blocked: an HTTP mail API sender. If reminders get skipped while asleep: a scheduled wake-up request.
-3. Request emails: maybe a daily digest instead of one email per request, if a group with many requests finds them noisy (a withdrawn request would then drop out of the digest instead of getting its own email).
+3. Request emails: lapses already come as one email per person per action (3ac); new requests are still one email each. Maybe a daily digest of new requests, if a group with many requests finds them noisy (a withdrawn request would then drop out of the digest instead of getting its own email).
 4. Search: typo results next to real matches as a lower SearchRank tier, if a check with real group data shows they don't flood short searches.

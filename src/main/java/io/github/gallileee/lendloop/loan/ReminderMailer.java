@@ -8,6 +8,8 @@ import io.github.gallileee.lendloop.web.Dates;
 import io.github.gallileee.lendloop.web.Messages;
 import java.time.LocalDate;
 import java.time.temporal.ChronoUnit;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Locale;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.mail.MailException;
@@ -54,6 +56,10 @@ class ReminderMailer {
 
 	void sendRequestEmail(Loan loan, RequestEvent.Kind kind) throws MailException {
 		deliver(writeRequestEmail(loan, kind));
+	}
+
+	void sendLapseDigest(AppUser to, List<RequestEmails.Lapse> lapses) throws MailException {
+		deliver(writeLapseDigest(to, lapses));
 	}
 
 	private void deliver(Email mail) {
@@ -153,6 +159,41 @@ class ReminderMailer {
 		}
 		return mail(to, EmailList.REQUESTS, messages.in(lang, "mail.declined.subject", owner, item),
 				messages.in(lang, "mail.declined.body", owner, item));
+	}
+
+	// Several requests one leave, removal or deletion closed, for the same person: one line each
+	// (they can be the owner on some and the borrower on others, after a group is deleted), then
+	// the advice for each role that appears. A single closed request uses writeRequestEmail.
+	Email writeLapseDigest(AppUser to, List<RequestEmails.Lapse> lapses) {
+		Locale lang = to.getLocale();
+		StringBuilder lines = new StringBuilder();
+		boolean asOwner = false;
+		boolean asBorrower = false;
+		for (RequestEmails.Lapse lapse : lapses) {
+			Loan loan = lapse.loan();
+			String item = singleLine(loan.getItem().getName());
+			if (lapse.kind() == RequestEvent.Kind.LAPSED_TO_OWNER) {
+				asOwner = true;
+				lines.append(messages.in(lang, "mail.lapsedDigest.ownerLine", singleLine(loan.getBorrowerDisplayName()),
+						item));
+			}
+			else {
+				asBorrower = true;
+				lines.append(messages.in(lang, "mail.lapsedDigest.borrowerLine",
+						singleLine(loan.getItem().getOwner().getDisplayName()), item));
+			}
+			lines.append('\n');
+		}
+		List<String> advice = new ArrayList<>();
+		if (asOwner) {
+			advice.add(messages.in(lang, "mail.lapsedDigest.ownerAdvice"));
+		}
+		if (asBorrower) {
+			advice.add(messages.in(lang, "mail.lapsedDigest.borrowerAdvice"));
+		}
+		String body = messages.in(lang, "mail.lapsedDigest.intro", lines.toString().stripTrailing()) + "\n\n"
+				+ String.join(" ", advice);
+		return mail(to, EmailList.REQUESTS, messages.in(lang, "mail.lapsedDigest.subject", lapses.size()), body);
 	}
 
 	// Every email ends with a one-click link that turns off this kind of email, and a link to
