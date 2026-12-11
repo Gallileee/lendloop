@@ -4,24 +4,30 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 
-import org.springframework.beans.factory.annotation.Value;
-import org.springframework.context.annotation.Profile;
-import org.springframework.stereotype.Component;
+import org.springframework.boot.context.event.ApplicationEnvironmentPreparedEvent;
+import org.springframework.context.ApplicationListener;
+import org.springframework.core.env.ConfigurableEnvironment;
+import org.springframework.core.env.Profiles;
 
 // With the prod profile (set by the Dockerfile), the app refuses to start when a setting that only
 // matters in a deployment is missing. Without it the app would run, but quietly: data in an H2
 // file the next redeploy wipes, sign-up confirmations only in the log, links in emails pointing at
 // localhost, unsubscribe links that break on every restart. All problems are listed at once, so a
 // deployment is fixed in one round.
-@Component
-@Profile("prod")
-class ProductionCheck {
+//
+// It listens for the prepared environment (registered in META-INF/spring.factories) instead of being
+// a bean, so it runs after application*.properties are read but before any bean exists: a wrong
+// database is never connected to or migrated first.
+public class ProductionCheck implements ApplicationListener<ApplicationEnvironmentPreparedEvent> {
 
-	ProductionCheck(@Value("${spring.datasource.url:}") String datasourceUrl,
-			@Value("${spring.mail.host:}") String mailHost,
-			@Value("${lendloop.base-url:}") String baseUrl,
-			@Value("${lendloop.unsubscribe.secret:}") String unsubscribeSecret) {
-		List<String> problems = problems(datasourceUrl, mailHost, baseUrl, unsubscribeSecret);
+	@Override
+	public void onApplicationEvent(ApplicationEnvironmentPreparedEvent event) {
+		ConfigurableEnvironment env = event.getEnvironment();
+		if (!env.acceptsProfiles(Profiles.of("prod"))) {
+			return;
+		}
+		List<String> problems = problems(env.getProperty("spring.datasource.url"), env.getProperty("spring.mail.host"),
+				env.getProperty("lendloop.base-url"), env.getProperty("lendloop.unsubscribe.secret"));
 		if (!problems.isEmpty()) {
 			throw new IllegalStateException("Lendloop can't start with the prod profile:\n - "
 					+ String.join("\n - ", problems) + "\nSee docs/DEPLOY.md.");

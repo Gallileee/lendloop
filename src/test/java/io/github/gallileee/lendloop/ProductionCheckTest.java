@@ -6,6 +6,10 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.util.List;
 
+import org.springframework.boot.SpringApplication;
+import org.springframework.boot.context.event.ApplicationEnvironmentPreparedEvent;
+import org.springframework.mock.env.MockEnvironment;
+
 import org.junit.jupiter.api.Test;
 
 class ProductionCheckTest {
@@ -18,7 +22,6 @@ class ProductionCheckTest {
 	@Test
 	void aCompleteSetupHasNoProblems() {
 		assertThat(ProductionCheck.problems(POSTGRES, MAIL, URL, SECRET)).isEmpty();
-		assertThatCode(() -> new ProductionCheck(POSTGRES, MAIL, URL, SECRET)).doesNotThrowAnyException();
 	}
 
 	@Test
@@ -58,8 +61,36 @@ class ProductionCheckTest {
 	void startupNamesEveryProblemAtOnce() {
 		List<String> all = ProductionCheck.problems("jdbc:h2:mem:x", "", "http://localhost:8080", "");
 		assertThat(all).hasSize(4);
-		assertThatThrownBy(() -> new ProductionCheck("jdbc:h2:mem:x", "", "http://localhost:8080", ""))
+	}
+
+	// The check runs when the environment is ready, before any bean: a wrong database must not be
+	// connected to or migrated first (the H2 default even fails on its own in the container).
+	@Test
+	void theProdProfileRefusesToStartWithEveryProblemNamed() {
+		MockEnvironment prod = new MockEnvironment().withProperty("spring.datasource.url", "jdbc:h2:file:./data/x");
+		prod.setActiveProfiles("prod");
+		assertThatThrownBy(() -> new ProductionCheck().onApplicationEvent(prepared(prod)))
 			.isInstanceOf(IllegalStateException.class)
 			.hasMessageContainingAll("SPRING_DATASOURCE_URL", "SPRING_MAIL_HOST", "BASE_URL", "UNSUBSCRIBE_SECRET");
+	}
+
+	@Test
+	void theProdProfileStartsWhenEverythingIsSet() {
+		MockEnvironment prod = new MockEnvironment().withProperty("spring.datasource.url", POSTGRES)
+			.withProperty("spring.mail.host", MAIL)
+			.withProperty("lendloop.base-url", URL)
+			.withProperty("lendloop.unsubscribe.secret", SECRET);
+		prod.setActiveProfiles("prod");
+		assertThatCode(() -> new ProductionCheck().onApplicationEvent(prepared(prod))).doesNotThrowAnyException();
+	}
+
+	@Test
+	void otherProfilesAreNotChecked() {
+		MockEnvironment local = new MockEnvironment().withProperty("spring.datasource.url", "jdbc:h2:mem:x");
+		assertThatCode(() -> new ProductionCheck().onApplicationEvent(prepared(local))).doesNotThrowAnyException();
+	}
+
+	private static ApplicationEnvironmentPreparedEvent prepared(MockEnvironment environment) {
+		return new ApplicationEnvironmentPreparedEvent(null, new SpringApplication(), new String[0], environment);
 	}
 }
