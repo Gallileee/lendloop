@@ -1,5 +1,27 @@
 # Progress log
 
+## 2026-12-15: Milestone 3ae, new requests in one email a day
+
+Why: next step 2. Every new borrow request emailed its owner the moment it was made, so an owner with a popular shelf got several emails a day. Lapses were already grouped (3ac); new requests were the last emails sent one per event.
+
+Design: an opt-in per owner, off by default, so nobody's emails change until they choose it. `app_user.request_digest` (V20), a box under the request-emails box on Settings (`SettingsForm.requestDigest` is a `Boolean`, so a page opened before the box existed leaves the choice alone). `RequestEmails.send` skips a `REQUESTED` email when the owner chose the digest. `RequestDigestJob` (`lendloop.request-digest.cron`, `REQUEST_DIGEST_CRON`, default 18:00 server time, `-` off) loads the open requests whose owner chose it and wasn't emailed about them (`LoanRepository.findRequestsForDigest`, one fetch-join query), groups them by owner, and sends one email per owner: the usual request email for one request, otherwise `ReminderMailer.writeRequestDigest` ("2 new borrow requests" / "2 nové žádosti o půjčení", Czech `choice` for 2-4 and 5+, one line per request with its message). Each listed request gets `owner_emailed_at`, so the next run doesn't repeat it and a later withdrawal or lapse emails the owner as before. A request withdrawn or answered before the evening isn't open any more, so it isn't listed, and its withdrawal stays silent because the owner never heard of it. A failed send is logged and not recorded, so the next evening tries again; other owners still get theirs. Plan: `docs/plans/2026-12-15-request-digest.md`.
+
+Done:
+- `RequestDigestJob` (new), `RequestEmails`, `LoanRepository.findRequestsForDigest`, `ReminderMailer.writeRequestDigest`, `AppUser.requestDigest`, `SettingsForm` / `SettingsService`, `settings.html`, V20, messages (English and Czech), `application.properties`, `.env.example`, README.
+- Tests: `RequestDigestTests` (11): nothing sent when asking; the evening list with messages; one request gets the usual email; Czech subjects for 2 and 5; no repeat on a second run, and a later request comes alone; a request withdrawn before the run is left out (its withdrawal silent); a withdrawal after the digest is emailed; owners who turned these off get nothing (and the request comes once they turn them on); a failed send is retried without stopping another owner; owners without the digest are unchanged; a failed instant email isn't picked up by the digest. `SettingsTests` +1.
+
+Verified:
+- `./mvnw verify`: 505 tests, 0 failures, 7 skipped (PostgreSQL / Docker; CI runs them).
+- Mutation checks (scratchpad script, green baseline first, each file restored from memory): 10/10 killed. "Every owner digested" survived the first run; the test for a failed instant email was added and kills it.
+- Browser: the packaged jar in memory, a scripted Edge run (Playwright) registers, ticks the box and saves. The box stays ticked after saving: English at 1440 px and 375 px, Czech at 375 px, no horizontal overflow, no console errors.
+
+Not verified: the digest in a real inbox (the tests read the `MimeMessage` handed to the mail server); V20 on PostgreSQL locally (CI runs the PostgreSQL tests).
+
+Trade-offs and limits:
+- One hour for everyone (server time). The box says "each evening", which stays true only while the cron is in the evening.
+- An owner who turns the digest off while requests are waiting isn't emailed about those; they are still on the Loans page.
+- Answers to the borrower are still one email each: they come one at a time and need acting on less often.
+
 ## 2026-12-11: Browser checks, and what they found
 
 Why: next step 1. The browser checks of the typo note, book covers, *Change email*, the unconfirmed-account cleanup and the lapse digest had waited for weeks, because the Browser pane would not start in unattended runs. This time a scratch Playwright script (not committed) drove Microsoft Edge against the packaged jar, run in memory with the arguments of the `lendloop-memory-demo` and `lendloop-cleanup-demo` launch configs. Every page was taken at 1440x900 and 375x812, light and dark (`emulateMedia`), with `Accept-Language: cs-CZ`. For each one the script checked the console, horizontal overflow, broken Czech (mojibake, unresolved `??key??` messages), duplicate ids, broken images and `<html lang>`.
@@ -1015,5 +1037,5 @@ Not verified locally: the PostgreSQL test (needs Docker). CI runs it.
 ## Next steps (in order)
 
 1. A live instance: the owner creates the Render, Neon and mail accounts (an SMTP provider, or Resend with a verified domain and an API key for `MAIL_TRANSPORT=http`) and follows docs/DEPLOY.md; then check the sign-up email (try SMTP port 2525 first; if it times out, switch to `http`) and the client IP in the login-limit log. If reminders get skipped while asleep: a scheduled wake-up request.
-2. Request emails: lapses already come as one email per person per action (3ac); new requests are still one email each. Maybe a daily digest of new requests, if a group with many requests finds them noisy (a withdrawn request would then drop out of the digest instead of getting its own email).
+2. Request emails: if owners use the daily email, maybe let them choose its hour, or offer the same for the borrower's answers.
 3. Search: typo results next to real matches as a lower SearchRank tier, if a check with real group data shows they don't flood short searches.

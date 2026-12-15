@@ -23,6 +23,9 @@ public class SettingsForm {
 	// field makes Spring bind an unticked box as false.
 	private Boolean notifyRequests;
 
+	// New requests in one email a day instead of one each. A Boolean for the same reason.
+	private Boolean requestDigest;
+
 	// The language of the emails: one of LanguageResolver.SUPPORTED. Left out (null), the
 	// stored language stays as it is.
 	@Pattern(regexp = "en|cs", message = "{validation.language}")
@@ -34,6 +37,7 @@ public class SettingsForm {
 		form.setRemindBorrowed(user.isRemindBorrowed());
 		form.setNotifyLentOverdue(user.isNotifyLentOverdue());
 		form.setNotifyRequests(user.isNotifyRequests());
+		form.setRequestDigest(user.isRequestDigest());
 		form.setEmailLanguage(user.getLocale().getLanguage());
 		form.setShowBookCovers(user.isShowBookCovers());
 		return form;
@@ -69,6 +73,14 @@ public class SettingsForm {
 
 	public void setNotifyRequests(Boolean notifyRequests) {
 		this.notifyRequests = notifyRequests;
+	}
+
+	public Boolean getRequestDigest() {
+		return requestDigest;
+	}
+
+	public void setRequestDigest(Boolean requestDigest) {
+		this.requestDigest = requestDigest;
 	}
 
 	public boolean isShowBookCovers() {

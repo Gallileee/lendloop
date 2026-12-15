@@ -58,6 +58,10 @@ class ReminderMailer {
 		deliver(writeRequestEmail(loan, kind));
 	}
 
+	void sendRequestDigest(AppUser to, List<Loan> requests) throws MailException {
+		deliver(writeRequestDigest(to, requests));
+	}
+
 	void sendLapseDigest(AppUser to, List<RequestEmails.Lapse> lapses) throws MailException {
 		deliver(writeLapseDigest(to, lapses));
 	}
@@ -194,6 +198,22 @@ class ReminderMailer {
 		String body = messages.in(lang, "mail.lapsedDigest.intro", lines.toString().stripTrailing()) + "\n\n"
 				+ String.join(" ", advice);
 		return mail(to, EmailList.REQUESTS, messages.in(lang, "mail.lapsedDigest.subject", lapses.size()), body);
+	}
+
+	// Several new requests for one owner who chose one email a day (RequestDigestJob): a line
+	// each, with the borrower's message on the same line. A single request uses writeRequestEmail.
+	Email writeRequestDigest(AppUser to, List<Loan> requests) {
+		Locale lang = to.getLocale();
+		List<String> lines = new ArrayList<>();
+		for (Loan loan : requests) {
+			String borrower = singleLine(loan.getBorrowerDisplayName());
+			String item = singleLine(loan.getItem().getName());
+			lines.add(loan.getMessage() == null ? messages.in(lang, "mail.requestDigest.line", borrower, item)
+					: messages.in(lang, "mail.requestDigest.lineWithMessage", borrower, item,
+							singleLine(loan.getMessage())));
+		}
+		return mail(to, EmailList.REQUESTS, messages.in(lang, "mail.requestDigest.subject", requests.size()),
+				messages.in(lang, "mail.requestDigest.intro", String.join("\n", lines)));
 	}
 
 	// Every email ends with a one-click link that turns off this kind of email, and a link to

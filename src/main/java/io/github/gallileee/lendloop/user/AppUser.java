@@ -43,6 +43,11 @@ public class AppUser {
 	@Column(name = "notify_requests", nullable = false)
 	private boolean notifyRequests = true;
 
+	// See V20__request_digest.sql: new requests for my things in one email a day
+	// (RequestDigestJob) instead of one each.
+	@Column(name = "request_digest", nullable = false)
+	private boolean requestDigest;
+
 	// See V9__session_version.sql: sessions that logged in with an older number are ended.
 	@Column(name = "session_version", nullable = false)
 	private int sessionVersion;
@@ -105,6 +110,10 @@ public class AppUser {
 
 	public void changeNotifyRequests(boolean notifyRequests) {
 		this.notifyRequests = notifyRequests;
+	}
+
+	public void changeRequestDigest(boolean requestDigest) {
+		this.requestDigest = requestDigest;
 	}
 
 	// After a password change or reset; the caller has already hashed it. Every session that is
@@ -210,5 +219,9 @@ public class AppUser {
 
 	public boolean isNotifyRequests() {
 		return notifyRequests;
+	}
+
+	public boolean isRequestDigest() {
+		return requestDigest;
 	}
 }
