@@ -27,6 +27,9 @@ public class SettingsService {
 		if (form.getNotifyRequests() != null) {
 			user.changeNotifyRequests(form.getNotifyRequests());
 		}
+		if (form.getRequestDigest() != null) {
+			user.changeRequestDigest(form.getRequestDigest());
+		}
 		if (form.getEmailLanguage() != null) {
 			user.changeLanguage(Locale.forLanguageTag(form.getEmailLanguage()));
 		}

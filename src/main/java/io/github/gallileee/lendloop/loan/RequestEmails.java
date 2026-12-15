@@ -21,7 +21,8 @@ import org.springframework.transaction.event.TransactionalEventListener;
 // about (otherwise the owner may set the thing aside for nobody). When a request lapses because
 // the two stopped sharing a group, whoever didn't cause it is told (LapsedRequests), in one email
 // per person for all the requests that one leave, removal or deletion closed. A follow-up
-// the owner never heard the request for sends nothing: it would only confuse.
+// the owner never heard the request for sends nothing: it would only confuse. An owner who chose
+// one email a day hears of new requests from RequestDigestJob instead.
 //
 // Runs after the request's transaction has committed (TransactionalEventListener's default
 // phase), so a request that is rolled back (e.g. it lost a race to a unique constraint) never
@@ -52,6 +53,10 @@ class RequestEmails {
 		Loan loan = loans.findWithParties(event.loanId()).orElse(null);
 		AppUser to = recipient(loan, kind);
 		if (to == null) {
+			return;
+		}
+		// The owner chose one email a day: RequestDigestJob tells them in the evening.
+		if (kind == RequestEvent.Kind.REQUESTED && to.isRequestDigest()) {
 			return;
 		}
 		try {

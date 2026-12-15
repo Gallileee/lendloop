@@ -92,6 +92,14 @@ public interface LoanRepository extends JpaRepository<Loan, Long> {
 			limit 50""")
 	List<String> findOutsiderNamesOf(Long ownerId);
 
+	// Open requests whose owner chose the daily email (RequestDigestJob) and hasn't been emailed
+	// about them yet, by owner and then in the order they were made.
+	@Query("""
+			select l from Loan l join fetch l.item i join fetch i.owner o join fetch l.borrower
+			where l.status = 'REQUESTED' and l.ownerEmailedAt is null and o.requestDigest = true
+			order by o.id, l.id""")
+	List<Loan> findRequestsForDigest();
+
 	@Query("select count(l) from Loan l where l.item.owner.id = :ownerId and l.status = 'REQUESTED'")
 	long countOpenRequestsFor(Long ownerId);
 }

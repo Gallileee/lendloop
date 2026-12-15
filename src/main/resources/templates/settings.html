@@ -39,6 +39,10 @@
           <input type="checkbox" th:field="*{notifyRequests}">
           <th:block th:text="#{settings.notifyRequests}">Tell me when someone asks to borrow something of mine</th:block>
         </label>
+        <label class="checkbox">
+          <input type="checkbox" th:field="*{requestDigest}">
+          <th:block th:text="#{settings.requestDigest}">Send new requests in one email each evening instead of one each</th:block>
+        </label>
         <label><th:block th:text="#{settings.emailLanguage}">Language of the emails</th:block>
           <select th:field="*{emailLanguage}">
             <option value="en" lang="en">English</option>

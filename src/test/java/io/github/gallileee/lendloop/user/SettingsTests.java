@@ -76,6 +76,37 @@ class SettingsTests extends WebTest {
 	}
 
 	@Test
+	void theDailyRequestEmailIsOffByDefaultAndCanBeChosen() throws Exception {
+		mvc.perform(get("/settings").with(asAlex()))
+			.andExpect(content().string(containsString("name=\"requestDigest\" value=\"true\">")));
+
+		mvc.perform(post("/settings").with(asAlex()).with(csrf())
+				.param("displayName", "Alex")
+				.param("notifyRequests", "true")
+				.param("_notifyRequests", "on")
+				.param("requestDigest", "true")
+				.param("_requestDigest", "on"))
+			.andExpect(redirectedUrl("/settings"));
+		assertThat(reloaded().isRequestDigest()).isTrue();
+		mvc.perform(get("/settings").with(asAlex()))
+			.andExpect(content().string(containsString("name=\"requestDigest\" value=\"true\" checked")));
+
+		// A page opened before the box existed posts neither field: the choice stays.
+		mvc.perform(post("/settings").with(asAlex()).with(csrf())
+				.param("displayName", "Alex")
+				.param("notifyRequests", "true")
+				.param("_notifyRequests", "on"))
+			.andExpect(redirectedUrl("/settings"));
+		assertThat(reloaded().isRequestDigest()).isTrue();
+
+		mvc.perform(post("/settings").with(asAlex()).with(csrf())
+				.param("displayName", "Alex")
+				.param("_requestDigest", "on"))
+			.andExpect(redirectedUrl("/settings"));
+		assertThat(reloaded().isRequestDigest()).isFalse();
+	}
+
+	@Test
 	void aSettingsPageOpenedBeforeTheRequestBoxExistedLeavesItAlone() throws Exception {
 		AppUser off = reloaded();
 		off.changeNotifyRequests(false);
