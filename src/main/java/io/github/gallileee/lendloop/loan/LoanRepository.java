@@ -102,4 +102,11 @@ public interface LoanRepository extends JpaRepository<Loan, Long> {
 
 	@Query("select count(l) from Loan l where l.item.owner.id = :ownerId and l.status = 'REQUESTED'")
 	long countOpenRequestsFor(Long ownerId);
+
+	// Lent and not yet returned between the user and another account, in either direction. Loans
+	// to people outside the app are the owner's own notes and aren't counted.
+	@Query("""
+			select count(l) from Loan l join l.borrower b where l.status = 'ACTIVE'
+			and (b.id = :userId or l.item.owner.id = :userId)""")
+	long countActiveWithOtherAccounts(Long userId);
 }

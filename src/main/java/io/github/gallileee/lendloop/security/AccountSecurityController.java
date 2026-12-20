@@ -4,7 +4,9 @@ import io.github.gallileee.lendloop.user.SettingsPage;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import jakarta.validation.Valid;
+import org.springframework.security.core.Authentication;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.security.web.authentication.logout.SecurityContextLogoutHandler;
 import org.springframework.stereotype.Controller;
 import org.springframework.ui.Model;
 import org.springframework.validation.BindingResult;
@@ -19,10 +21,13 @@ class AccountSecurityController {
 	private final AccountSecurityService accounts;
 	private final SettingsPage settingsPage;
 	private final CurrentSession currentSession;
+	private final AccountDeletionService accountDeletion;
+	private final SecurityContextLogoutHandler logout = new SecurityContextLogoutHandler();
 
 	AccountSecurityController(AccountSecurityService accounts, SettingsPage settingsPage,
-			CurrentSession currentSession) {
+			CurrentSession currentSession, AccountDeletionService accountDeletion) {
 		this.accounts = accounts;
+		this.accountDeletion = accountDeletion;
 		this.settingsPage = settingsPage;
 		this.currentSession = currentSession;
 	}
@@ -58,5 +63,26 @@ class AccountSecurityController {
 		currentSession.refresh(accounts.endOtherSessions(me.id()), request, response);
 		redirect.addFlashAttribute("sessionsEnded", true);
 		return "redirect:/settings";
+	}
+
+	// A blocked deletion shows the page again with the reasons (SettingsPage lists them); the
+	// form only ever sees this when something changed since the page was shown.
+	@PostMapping("/settings/delete")
+	String deleteAccount(@AuthenticationPrincipal AppUserDetails me,
+			@ModelAttribute("deleteForm") DeleteAccountForm form, BindingResult result, Authentication authentication,
+			HttpServletRequest request, HttpServletResponse response, Model model) {
+		switch (accountDeletion.delete(me.id(), form.getCurrentPassword(), request.getRemoteAddr())) {
+			case DELETED -> {
+				logout.logout(request, response, authentication);
+				return "redirect:/login?deleted";
+			}
+			case WRONG_PASSWORD -> result.rejectValue("currentPassword", "settings.password.wrong");
+			case TOO_MANY_ATTEMPTS -> result.rejectValue("currentPassword", "settings.password.blocked");
+			case BLOCKED -> {
+			}
+		}
+		form.setCurrentPassword("");
+		settingsPage.prepare(me.id(), model);
+		return "settings";
 	}
 }

@@ -1,7 +1,9 @@
 package io.github.gallileee.lendloop.user;
 
+import io.github.gallileee.lendloop.security.AccountDeletionService;
 import io.github.gallileee.lendloop.security.ChangeEmailForm;
 import io.github.gallileee.lendloop.security.ChangePasswordForm;
+import io.github.gallileee.lendloop.security.DeleteAccountForm;
 import io.github.gallileee.lendloop.security.EmailChangeService;
 import org.springframework.stereotype.Component;
 import org.springframework.ui.Model;
@@ -14,10 +16,13 @@ public class SettingsPage {
 
 	private final SettingsService settingsService;
 	private final EmailChangeService emailChanges;
+	private final AccountDeletionService accountDeletion;
 
-	public SettingsPage(SettingsService settingsService, EmailChangeService emailChanges) {
+	public SettingsPage(SettingsService settingsService, EmailChangeService emailChanges,
+			AccountDeletionService accountDeletion) {
 		this.settingsService = settingsService;
 		this.emailChanges = emailChanges;
+		this.accountDeletion = accountDeletion;
 	}
 
 	public void prepare(Long userId, Model model) {
@@ -30,6 +35,10 @@ public class SettingsPage {
 		if (!model.containsAttribute("emailForm")) {
 			model.addAttribute("emailForm", new ChangeEmailForm());
 		}
+		if (!model.containsAttribute("deleteForm")) {
+			model.addAttribute("deleteForm", new DeleteAccountForm());
+		}
+		model.addAttribute("deletionBlockers", accountDeletion.blockers(userId));
 		model.addAttribute("pendingEmail", emailChanges.pendingFor(userId).orElse(null));
 	}
 }

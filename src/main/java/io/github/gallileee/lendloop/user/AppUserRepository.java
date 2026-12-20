@@ -48,6 +48,12 @@ public interface AppUserRepository extends JpaRepository<AppUser, Long> {
 			+ UNUSED_AND_UNCONFIRMED)
 	int deleteIfUnused(Long id);
 
+	// The user deleting their own account (AccountDeletionService checks the rules first). Their
+	// items, loans, memberships and tokens go with it (on delete cascade).
+	@Modifying(flushAutomatically = true, clearAutomatically = true)
+	@Query("delete from AppUser u where u.id = :id")
+	int deleteAccount(Long id);
+
 	// A warned account that is still going to be deleted (unused and unconfirmed), for the date in
 	// the "confirm your email" banner. Checked live, so adding an item hides the date at once,
 	// before the next cleanup run forgets the warning.
