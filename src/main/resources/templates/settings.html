@@ -170,6 +170,35 @@
         </form>
       </div>
     </section>
+
+    <section>
+      <h2 class="section-title" id="delete-account" th:text="#{settings.delete.title}">Delete account</h2>
+      <div class="card" th:if="${deletionBlockers.any()}">
+        <p th:text="#{settings.delete.blocked}">Before you can delete your account:</p>
+        <ul>
+          <li th:each="name : ${deletionBlockers.ownedGroupsWithOthers}" th:text="#{settings.delete.ownedGroup(${name})}">
+            hand over or delete the group “Flat 4B” (it has other members)</li>
+          <li th:if="${deletionBlockers.activeLoans > 0}"
+              th:text="#{settings.delete.activeLoans(${deletionBlockers.activeLoans})}">1 loan isn't returned yet</li>
+        </ul>
+      </div>
+      <form th:unless="${deletionBlockers.any()}" th:action="@{/settings/delete}" th:object="${deleteForm}"
+            method="post" class="card form danger-zone" novalidate aria-labelledby="delete-account">
+        <p class="muted" th:text="#{settings.delete.text}">
+          Deletes your account, your things with their loan history, and your requests, and takes you out
+          of your groups. Groups where you're the only member are deleted too. This can't be undone.
+        </p>
+        <label><th:block th:text="#{settings.password.current}">Current password</th:block>
+          <input type="password" th:field="*{currentPassword}" id="delete-current-password"
+                 autocomplete="current-password" required
+                 th:attr="aria-invalid=${#fields.hasErrors('currentPassword')}">
+          <span class="field-error" th:if="${#fields.hasErrors('currentPassword')}" th:errors="*{currentPassword}"></span>
+        </label>
+        <div class="form-actions">
+          <button type="submit" class="button button-danger" th:text="#{settings.delete.submit}">Delete my account</button>
+        </div>
+      </form>
+    </section>
   </main>
   <footer th:replace="~{fragments :: footer}"></footer>
 </body>

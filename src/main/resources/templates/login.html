@@ -13,6 +13,7 @@
     <p th:if="${passwordReset}" class="notice" role="status" th:text="#{login.passwordReset}">Password changed.</p>
     <p th:if="${param.logout}" class="notice" role="status" th:text="#{login.loggedOut}">You're logged out.</p>
     <p th:if="${param.ended}" class="notice" role="status" th:text="#{login.ended}">You were logged out.</p>
+    <p th:if="${param.deleted}" class="notice" role="status" th:text="#{login.deleted}">Your account was deleted.</p>
     <p th:if="${param.error}" class="alert" role="alert" th:text="#{login.error}">Wrong email or password.</p>
     <p th:if="${param.blocked}" class="alert" role="alert">
       <th:block th:text="#{login.blocked(${lockoutMinutes})}">Too many failed attempts.</th:block>

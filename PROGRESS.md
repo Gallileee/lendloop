@@ -1,5 +1,26 @@
 # Progress log
 
+## 2026-12-20: Milestone 3af, delete your own account
+
+Why: the next steps were blocked or speculative (1: the live instance needs the owner's accounts; 2: only if owners use the daily email; 3: typo results next to real matches only after a check with real group data, which doesn't exist yet). Meanwhile a confirmed user had no way to leave: Settings could change the password and the email address, but deleting an account meant asking whoever runs the server. GDPR Article 17 (right to erasure) expects users to be able to do that themselves, and it has to be in place before a live instance.
+
+Design: `AccountDeletionService` in the security package, next to the password change, with the same password check and `LoginThrottle` counting. Two blockers, because deleting would hurt someone else: a group you own with other members (`GroupMemberRepository.findOwnedGroupNamesWithOthers`; it would be left without an owner) and an `ACTIVE` loan with another account in either direction (`LoanRepository.countActiveWithOtherAccounts`, an inner join on the borrower, so loans to outsiders, the owner's own notes, don't count). `SettingsPage` adds the blockers, so Settings lists them instead of the form before anyone types a password (Postel, Doherty); the post checks them again inside the deleting transaction. Deleting removes the groups you are alone in (`findGroupIdsWhereAlone`), then `AppUserRepository.deleteAccount`; the existing `on delete cascade` keys take items, loans, memberships and tokens. The browser is logged out (`SecurityContextLogoutHandler`) and sent to `/login?deleted`; other sessions end on their next request because `SessionVersionFilter` already ends sessions of accounts that no longer exist. Only the user id is logged. Plan: `docs/plans/2026-12-20-delete-account.md`.
+
+Done:
+- `AccountDeletionService`, `DeleteAccountForm`, `AccountSecurityController` (`POST /settings/delete`), `SettingsPage`, three repository queries and `deleteAccount`, `settings.html` section (danger-zone card, own password input id), `login.html` note, messages in English and Czech (Czech plural 1 / 2-4 / 5+), README.
+- Tests: `AccountDeletionTests` (9).
+
+Verified:
+- `./mvnw verify`: 514 tests, 0 failures, 7 skipped (PostgreSQL / Docker; CI runs them).
+- Mutation checks (scratchpad script, committed first, each file restored from memory): 10/10 killed: blockers not checked on the post, a group you are alone in counted as a blocker, lent or borrowed loans not counted, outsider loans counted, wrong password not recorded, throttle not checked, groups you are alone in kept, every group treated as "alone", the session not logged out.
+- Browser: the packaged jar in memory, playwright-cli driving Edge. Blocked (Czech, owner of a group someone joined through the invite link) at 1440 and 375 px; the form at both widths (44 px button, no horizontal overflow); a wrong password shows the error and doesn't keep the typed text; the right one lands on "Your account was deleted." and /settings then asks for a login. No console errors. Screenshots in `docs/screenshots/`.
+
+Not verified: the cascade on PostgreSQL locally (CI runs the PostgreSQL tests; the foreign keys are the same migrations).
+
+Trade-offs and limits:
+- Nobody is emailed. An open request to or from the deleted user disappears from the other person's Loans page, and returned loans they borrowed disappear from owners' history. Keeping them under a placeholder name would need a nullable borrower with a "deleted account" label.
+- No grace period or undo: the password and the "can't be undone" text are the guard, as for deleting a group.
+
 ## 2026-12-15: Milestone 3ae, new requests in one email a day
 
 Why: next step 2. Every new borrow request emailed its owner the moment it was made, so an owner with a popular shelf got several emails a day. Lapses were already grouped (3ac); new requests were the last emails sent one per event.
@@ -1039,3 +1060,4 @@ Not verified locally: the PostgreSQL test (needs Docker). CI runs it.
 1. A live instance: the owner creates the Render, Neon and mail accounts (an SMTP provider, or Resend with a verified domain and an API key for `MAIL_TRANSPORT=http`) and follows docs/DEPLOY.md; then check the sign-up email (try SMTP port 2525 first; if it times out, switch to `http`) and the client IP in the login-limit log. If reminders get skipped while asleep: a scheduled wake-up request.
 2. Request emails: if owners use the daily email, maybe let them choose its hour, or offer the same for the borrower's answers.
 3. Search: typo results next to real matches as a lower SearchRank tier, if a check with real group data shows they don't flood short searches.
+4. Account deletion: tell the other person about requests that disappear with an account, or keep returned loans in owners' history under a placeholder name.

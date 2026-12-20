@@ -26,6 +26,19 @@ public interface GroupMemberRepository extends JpaRepository<GroupMember, Long> 
 
 	long countByGroupId(Long groupId);
 
+	// Groups the user owns that have someone else in them, by name: they block deleting the account.
+	@Query("""
+			select m.group.name from GroupMember m where m.user.id = :userId and m.role = 'OWNER'
+			and (select count(o) from GroupMember o where o.group.id = m.group.id) > 1
+			order by lower(m.group.name)""")
+	List<String> findOwnedGroupNamesWithOthers(Long userId);
+
+	// Groups the user is the only member of: they go with the account.
+	@Query("""
+			select m.group.id from GroupMember m where m.user.id = :userId
+			and (select count(o) from GroupMember o where o.group.id = m.group.id) = 1""")
+	List<Long> findGroupIdsWhereAlone(Long userId);
+
 	// One statement instead of loading every membership; used before deleting the group itself.
 	// Clears the persistence context afterwards: memberships loaded earlier in the transaction
 	// would otherwise still point at the group and stop Hibernate from deleting it.
