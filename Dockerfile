@@ -4,7 +4,7 @@
 # Maven comes with the image, not from mvnw: that downloaded it on every build, and a failed
 # download failed the build. The same version as .mvn/wrapper/maven-wrapper.properties; the digest
 # keeps the tag from changing under us. Dependabot proposes updates (update the wrapper with it).
-FROM maven:3.10.0-eclipse-temurin-17@sha256:7d92f4b97ceca94699c70dfe41e186115de1a9e34dd50413ab3f96ce32bc60ec AS build
+FROM maven:3.10.2-eclipse-temurin-27@sha256:f290c21ed5f807f94c4d9cb4bfd7d73fa2be3b3905ee508130352935eea0e23f AS build
 WORKDIR /src
 COPY pom.xml ./
 COPY src src
