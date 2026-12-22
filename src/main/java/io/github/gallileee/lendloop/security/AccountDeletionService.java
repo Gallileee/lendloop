@@ -2,6 +2,7 @@ package io.github.gallileee.lendloop.security;
 
 import io.github.gallileee.lendloop.group.AppGroupRepository;
 import io.github.gallileee.lendloop.group.GroupMemberRepository;
+import io.github.gallileee.lendloop.loan.DeletedAccountRequests;
 import io.github.gallileee.lendloop.loan.LoanRepository;
 import io.github.gallileee.lendloop.user.AppUser;
 import io.github.gallileee.lendloop.user.AppUserRepository;
@@ -21,7 +22,8 @@ import org.springframework.transaction.annotation.Transactional;
 // Everything else goes with the account: groups they are alone in, their memberships, their items
 // with every loan and request about them, their own requests and loans as a borrower, and their
 // tokens (on delete cascade). Other sessions end on their next request: SessionVersionFilter ends
-// sessions of accounts that no longer exist.
+// sessions of accounts that no longer exist. The other person on an open request is told by email
+// after the commit (DeletedAccountRequests).
 @Service
 public class AccountDeletionService {
 
@@ -31,15 +33,18 @@ public class AccountDeletionService {
 	private final GroupMemberRepository members;
 	private final AppGroupRepository groups;
 	private final LoanRepository loans;
+	private final DeletedAccountRequests openRequests;
 	private final PasswordEncoder passwordEncoder;
 	private final LoginThrottle loginThrottle;
 
 	public AccountDeletionService(AppUserRepository users, GroupMemberRepository members, AppGroupRepository groups,
-			LoanRepository loans, PasswordEncoder passwordEncoder, LoginThrottle loginThrottle) {
+			LoanRepository loans, DeletedAccountRequests openRequests, PasswordEncoder passwordEncoder,
+			LoginThrottle loginThrottle) {
 		this.users = users;
 		this.members = members;
 		this.groups = groups;
 		this.loans = loans;
+		this.openRequests = openRequests;
 		this.passwordEncoder = passwordEncoder;
 		this.loginThrottle = loginThrottle;
 	}
@@ -82,6 +87,7 @@ public class AccountDeletionService {
 			members.deleteByGroupId(groupId);
 			groups.deleteById(groupId);
 		}
+		openRequests.accountIsBeingDeleted(userId);
 		users.deleteAccount(userId);
 		log.info("User {} deleted their account", userId);
 		return Result.DELETED;

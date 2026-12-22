@@ -19,7 +19,11 @@ record RequestEvent(Long loanId, Kind kind) {
 		// The two people stopped sharing a group, so the request closed (LapsedRequests). Each of
 		// them who didn't cause it is told: the owner only if they were emailed about the request.
 		LAPSED_TO_OWNER(LoanStatus.LAPSED),
-		LAPSED_TO_BORROWER(LoanStatus.LAPSED);
+		LAPSED_TO_BORROWER(LoanStatus.LAPSED),
+		// The other person deleted their account, and the open request went with it
+		// (DeletedAccountRequests). The owner is told only if they were emailed about the request.
+		DELETED_TO_OWNER(LoanStatus.REQUESTED),
+		DELETED_TO_BORROWER(LoanStatus.REQUESTED);
 
 		// The status the loan has right after this change. If it has moved on by the time the
 		// email is written, the email would be out of date and isn't sent.
@@ -30,15 +34,16 @@ record RequestEvent(Long loanId, Kind kind) {
 		}
 
 		// Who gets the email: the owner hears of new requests and what happens to them later, the
-		// borrower hears the owner's answers and lapses the owner caused.
+		// borrower hears the owner's answers, lapses the owner caused and that the owner is gone.
 		boolean toOwner() {
-			return this == REQUESTED || this == WITHDRAWN || this == LAPSED_TO_OWNER;
+			return this == REQUESTED || this == WITHDRAWN || this == LAPSED_TO_OWNER
+					|| this == DELETED_TO_OWNER;
 		}
 
 		// A later email to the owner about a request. Only sent if they were emailed about the
 		// request itself: news about a request they never heard of would only confuse.
 		boolean followsUpOwnerEmail() {
-			return this == WITHDRAWN || this == LAPSED_TO_OWNER;
+			return this == WITHDRAWN || this == LAPSED_TO_OWNER || this == DELETED_TO_OWNER;
 		}
 	}
 }

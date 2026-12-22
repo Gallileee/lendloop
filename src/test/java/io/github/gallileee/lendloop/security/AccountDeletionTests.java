@@ -241,6 +241,7 @@ class AccountDeletionTests extends WebTest {
 		mvc.perform(get("/settings").session(laptop))
 			.andExpect(content().string(containsString("Delete account")))
 			.andExpect(content().string(containsString("id=\"delete-current-password\"")))
-			.andExpect(content().string(containsString("This can&#39;t be undone.")));
+			.andExpect(content().string(containsString("This can&#39;t be undone.")))
+			.andExpect(content().string(containsString("the other person may get an email that you&#39;re no longer on Lendloop.")));
 	}
 }

@@ -1,5 +1,27 @@
 # Progress log
 
+## 2026-12-22: Milestone 3ag, telling people about a deleted account's requests
+
+Why: next step 4. Deleting an account (3af) silently took its open borrow requests off the other person's Loans page: an owner could keep a thing aside for nobody, and a borrower would wait for an answer that can't come.
+
+Design: `DeletedAccountRequests` (loan package) is called by `AccountDeletionService` in the deleting transaction, just before the delete. It publishes one event with the open requests already loaded, because the rows are gone when the after-commit listener runs. `RequestEmails.sendDeleted` applies the rules of the other request emails (owner only if emailed about the request, emails on, address confirmed, one email per person). It runs on `applicationTaskExecutor` (`@EnableAsync` is new), unlike the other request emails: otherwise a mail server that hangs would keep the leaving person's page, and their logout, waiting for every recipient. What it says about them: their name and the item, which the recipient already saw, and "no longer on Lendloop"; not the address, not the request's message. No in-app notice, because it would have to store the name of someone who asked to be erased. Settings says before the password that the other person may get this email. No migration. Plan: `docs/plans/2026-12-22-deleted-account-notices.md`.
+
+Done:
+- `DeletedAccountRequests` (new), `RequestEmails`, `RequestEvent.Kind.DELETED_TO_*`, `ReminderMailer`, `AccountDeletionService`, `settings.html`, messages in English and Czech, README.
+- Tests: `DeletedAccountEmailTests` (12), an account deletion in `PostgresMigrationTest`, the Settings text in `AccountDeletionTests`.
+
+Verified:
+- `./mvnw verify`: 527 tests, 0 failures, 0 skipped (Docker was running, so the PostgreSQL tests ran locally too).
+- Mutation checks: 10 mutants, 8 killed at first. "Sent in the request thread" and "sent before the commit" survived; the hanging-server test was fixed and a rollback test added, and both are killed now.
+- The packaged jar in memory with a scripted Edge and a fake SMTP server on localhost: Alex (English, owner) and Kim (Czech, borrower) got the right email after Sam deleted the account. With a mail server that accepts the connection and never answers, deleting took 174 ms and the browser was logged out. Settings at 375 and 1440 px: no horizontal overflow, no console errors.
+
+Not verified: the emails in a real inbox.
+
+Trade-offs and limits:
+- A failed email isn't retried (the data to write it from is gone), and one still waiting when the app stops is lost.
+- Someone who isn't emailed under the usual rules only sees the request gone.
+- A request made in the same instant as the deletion can disappear unannounced.
+
 ## 2026-12-20: Milestone 3af, delete your own account
 
 Why: the next steps were blocked or speculative (1: the live instance needs the owner's accounts; 2: only if owners use the daily email; 3: typo results next to real matches only after a check with real group data, which doesn't exist yet). Meanwhile a confirmed user had no way to leave: Settings could change the password and the email address, but deleting an account meant asking whoever runs the server. GDPR Article 17 (right to erasure) expects users to be able to do that themselves, and it has to be in place before a live instance.
@@ -1060,4 +1082,4 @@ Not verified locally: the PostgreSQL test (needs Docker). CI runs it.
 1. A live instance: the owner creates the Render, Neon and mail accounts (an SMTP provider, or Resend with a verified domain and an API key for `MAIL_TRANSPORT=http`) and follows docs/DEPLOY.md; then check the sign-up email (try SMTP port 2525 first; if it times out, switch to `http`) and the client IP in the login-limit log. If reminders get skipped while asleep: a scheduled wake-up request.
 2. Request emails: if owners use the daily email, maybe let them choose its hour, or offer the same for the borrower's answers.
 3. Search: typo results next to real matches as a lower SearchRank tier, if a check with real group data shows they don't flood short searches.
-4. Account deletion: tell the other person about requests that disappear with an account, or keep returned loans in owners' history under a placeholder name.
+4. Account deletion: keep returned loans in owners' history under a placeholder name.
