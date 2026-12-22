@@ -12,7 +12,8 @@ import org.springframework.transaction.annotation.Transactional;
 
 // The fetch joins load what the pages show, because they render after the transaction
 // has ended (open-in-view is off). The borrower is a LEFT join: a loan to someone outside
-// the app has no borrower row and an inner join would drop it.
+// the app, or whose borrower deleted their account, has no borrower row and an inner join would
+// drop it.
 public interface LoanRepository extends JpaRepository<Loan, Long> {
 
 	@Query("""
@@ -82,6 +83,17 @@ public interface LoanRepository extends JpaRepository<Loan, Long> {
 	@Modifying
 	@Query("update Loan l set l.ownerEmailedAt = :at where l.id = :id")
 	void recordOwnerEmailed(Long id, Instant at);
+
+	// Before an account is deleted: the loans it returned stay in the owners' history with nothing
+	// left about who it was. Everything the history doesn't show goes, not only the link and the
+	// message. What isn't returned keeps its borrower, and so is deleted with the account (on
+	// delete cascade). The database checks the result (V21).
+	@Modifying(flushAutomatically = true, clearAutomatically = true)
+	@Query("""
+			update Loan l set l.borrower = null, l.borrowerDeleted = true, l.message = null,
+			l.lastReminderOn = null, l.ownerEmailedAt = null
+			where l.borrower.id = :userId and l.status = 'RETURNED'""")
+	void forgetBorrower(Long userId);
 
 	// Names of people outside the app this owner has lent to, most recently used first.
 	@Query("""

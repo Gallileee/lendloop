@@ -1,5 +1,18 @@
 # Progress log
 
+## 2026-12-22: Milestone 3ah, returned loans outlive the borrower's account
+
+Why: next step 4. When a borrower deleted their account, the loans they had returned vanished from the owner's history (on delete cascade), so an owner lost the record of their own things.
+
+Design: V21 adds `loan.borrower_deleted` and loosens `ck_loan_one_borrower`; the foreign key keeps its cascade. `LoanRepository.forgetBorrower` runs in the deleting transaction just before the delete and unlinks only `RETURNED` loans, so whatever it leaves goes with the account as before. It clears the user, the message, `last_reminder_on` and `owner_emailed_at`. The day of the deletion isn't stored, because it would link one person's loans together. The check refuses a deleted borrower with a user, name or message; it leaves out the two email times, so that a reminder run that overlaps the deletion can't fail on it. `isOutsideApp()` now means "has a typed name", not "has no user". Plan: `docs/plans/2026-12-22-loan-history.md`.
+
+Found on the way:
+- Log lines about failed emails had the loan's id next to the recipient's user id, and mail errors repeat the address. They would still have said who a kept loan belonged to; now they say "the borrower" and mask addresses (`Mailer.reasonWithoutAddresses`).
+- `POST /loans/{id}/cancel` on a loan without a user (someone outside the app) was a 500; now it's a 404.
+- Not fixed: on a freshly migrated H2 database, saving a loan fails after about 30 minutes (Hikari's `max-lifetime`), because H2 evaluates `status in (...)` checks with the connection that created them. Reproduced with `max-lifetime=30000`. Local runs only; a restart helps.
+
+Verified: `DeletedBorrowerTests` (8), `DeletedBorrowerMigrationTest` on H2 and the same check in `PostgresMigrationTest` on PostgreSQL 17 (Docker). The packaged jar with a scripted Edge at 1440 and 375 px: borrow, return, delete the account, and the owner's Loans page says "to a deleted account"; no overflow, no console errors.
+
 ## 2026-12-22: Milestone 3ag, telling people about a deleted account's requests
 
 Why: next step 4. Deleting an account (3af) silently took its open borrow requests off the other person's Loans page: an owner could keep a thing aside for nobody, and a borrower would wait for an answer that can't come.
@@ -1082,4 +1095,3 @@ Not verified locally: the PostgreSQL test (needs Docker). CI runs it.
 1. A live instance: the owner creates the Render, Neon and mail accounts (an SMTP provider, or Resend with a verified domain and an API key for `MAIL_TRANSPORT=http`) and follows docs/DEPLOY.md; then check the sign-up email (try SMTP port 2525 first; if it times out, switch to `http`) and the client IP in the login-limit log. If reminders get skipped while asleep: a scheduled wake-up request.
 2. Request emails: if owners use the daily email, maybe let them choose its hour, or offer the same for the borrower's answers.
 3. Search: typo results next to real matches as a lower SearchRank tier, if a check with real group data shows they don't flood short searches.
-4. Account deletion: keep returned loans in owners' history under a placeholder name.

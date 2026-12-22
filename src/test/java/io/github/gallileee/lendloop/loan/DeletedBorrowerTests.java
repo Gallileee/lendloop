@@ -1,0 +1,240 @@
+package io.github.gallileee.lendloop.loan;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.hamcrest.Matchers.containsString;
+import static org.hamcrest.Matchers.not;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.when;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.redirectedUrl;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+import io.github.gallileee.lendloop.WebTest;
+import io.github.gallileee.lendloop.group.AppGroup;
+import io.github.gallileee.lendloop.group.GroupForm;
+import io.github.gallileee.lendloop.group.GroupService;
+import io.github.gallileee.lendloop.item.Category;
+import io.github.gallileee.lendloop.item.Item;
+import io.github.gallileee.lendloop.item.ItemRepository;
+import io.github.gallileee.lendloop.security.AppUserDetails;
+import io.github.gallileee.lendloop.user.AppUser;
+import io.github.gallileee.lendloop.user.AppUserRepository;
+import jakarta.mail.Session;
+import jakarta.mail.internet.MimeMessage;
+import java.time.Instant;
+import java.time.LocalDate;
+import java.util.List;
+import java.util.Map;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
+import org.springframework.mail.MailSendException;
+import org.springframework.mail.javamail.JavaMailSender;
+import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.test.web.servlet.request.RequestPostProcessor;
+
+// Zuzana borrowed Alex's drill, gave it back and deleted her account: Alex keeps the loan, and
+// nothing in it says it was Zuzana.
+@ExtendWith(OutputCaptureExtension.class)
+class DeletedBorrowerTests extends WebTest {
+
+	private static final String PASSWORD = "zuzanas password 1";
+
+	@MockitoBean
+	JavaMailSender mailSender;
+
+	@Autowired
+	AppUserRepository users;
+
+	@Autowired
+	PasswordEncoder passwordEncoder;
+
+	@Autowired
+	ItemRepository items;
+
+	@Autowired
+	LoanRepository loans;
+
+	@Autowired
+	LoanService loanService;
+
+	@Autowired
+	LoanReminderJob reminders;
+
+	@Autowired
+	GroupService groupService;
+
+	AppUser alex;
+	AppUser zuzana;
+	Item drill;
+
+	@BeforeEach
+	void setUp() {
+		when(mailSender.createMimeMessage()).thenAnswer(invocation -> new MimeMessage((Session) null));
+		alex = users.save(new AppUser("alex@example.com", "Alex", "{noop}x"));
+		zuzana = new AppUser("zuzana@example.com", "Zuzana", passwordEncoder.encode(PASSWORD));
+		zuzana.markEmailVerified(Instant.now());
+		zuzana = users.save(zuzana);
+		GroupForm form = new GroupForm();
+		form.setName("Flat 4B");
+		AppGroup flat = groupService.create(alex.getId(), form);
+		groupService.join(flat.getInviteToken(), zuzana.getId());
+		drill = items.save(new Item(alex, "Cordless drill", null, Category.TOOL, true));
+	}
+
+	private static RequestPostProcessor as(AppUser user) {
+		return user(AppUserDetails.from(user));
+	}
+
+	private Loan borrow() {
+		Loan loan = loanService.request(drill.getId(), zuzana.getId(), "Zuzana here, for my new flat");
+		loanService.approve(loan.getId(), alex.getId(), LocalDate.now().plusDays(7));
+		return loan;
+	}
+
+	private Loan borrowAndReturn() {
+		Loan loan = borrow();
+		loanService.markReturned(loan.getId(), alex.getId());
+		return loan;
+	}
+
+	private void zuzanaDeletesHerAccount() throws Exception {
+		mvc.perform(post("/settings/delete").with(as(zuzana)).with(csrf()).param("currentPassword", PASSWORD))
+			.andExpect(redirectedUrl("/login?deleted"));
+		assertThat(users.existsById(zuzana.getId())).isFalse();
+	}
+
+	@Test
+	void theOwnerKeepsTheReturnedLoanWithoutTheName() throws Exception {
+		borrowAndReturn();
+
+		zuzanaDeletesHerAccount();
+
+		mvc.perform(get("/loans").with(as(alex)))
+			.andExpect(status().isOk())
+			.andExpect(content().string(containsString("Cordless drill")))
+			.andExpect(content().string(containsString("to a deleted account")))
+			.andExpect(content().string(not(containsString("Zuzana"))));
+		mvc.perform(get("/loans").with(as(alex)).header("Accept-Language", "cs"))
+			.andExpect(content().string(containsString("komu: smazaný účet")));
+		// The other pages that show who has or had something.
+		for (String page : List.of("/items", "/groups", "/settings")) {
+			mvc.perform(get(page).with(as(alex)))
+				.andExpect(status().isOk())
+				.andExpect(content().string(not(containsString("Zuzana"))));
+		}
+	}
+
+	// Every column is looked at, also ones added later: a new one fails here until someone decides
+	// whether it may stay.
+	@Test
+	void noColumnOfTheKeptLoanSaysWhoItWas() throws Exception {
+		Loan loan = borrowAndReturn();
+		loans.recordReminder(loan.getId(), LocalDate.now());
+		loans.recordOwnerEmailed(loan.getId(), Instant.now());
+
+		zuzanaDeletesHerAccount();
+
+		Map<String, Object> row = jdbc.queryForMap("select * from loan where id = ?", loan.getId());
+		assertThat(row.entrySet().stream().filter(column -> column.getValue() != null).map(Map.Entry::getKey))
+			.containsExactlyInAnyOrder("id", "item_id", "status", "due_date", "requested_at", "decided_at",
+					"returned_at", "borrower_deleted");
+		assertThat(row).containsEntry("borrower_deleted", true).containsEntry("status", "RETURNED");
+	}
+
+	@Test
+	void onlyReturnedLoansAreKept() throws Exception {
+		Loan returned = borrowAndReturn();
+		Loan declined = loanService.request(drill.getId(), zuzana.getId(), "again?");
+		loanService.decline(declined.getId(), alex.getId());
+		Loan withdrawn = loanService.request(drill.getId(), zuzana.getId(), "and now?");
+		loanService.cancel(withdrawn.getId(), zuzana.getId());
+		loanService.request(drill.getId(), zuzana.getId(), "please");
+		Item tent = items.save(new Item(zuzana, "Tent", null, Category.OUTDOOR, true));
+		Loan ofHerTent = loanService.request(tent.getId(), alex.getId(), null);
+		loanService.approve(ofHerTent.getId(), zuzana.getId(), LocalDate.now().plusDays(7));
+		loanService.markReturned(ofHerTent.getId(), zuzana.getId());
+
+		zuzanaDeletesHerAccount();
+
+		assertThat(loans.findAll()).extracting(Loan::getId).containsExactly(returned.getId());
+	}
+
+	@Test
+	void otherPeoplesLoansAreUntouched() throws Exception {
+		borrowAndReturn();
+		AppUser kim = users.save(new AppUser("kim@example.com", "Kim", "{noop}x"));
+		Loan kims = new Loan(drill, kim, "Kim's note", Instant.now());
+		kims.approve(LocalDate.now(), Instant.now());
+		kims.markReturned(Instant.now());
+		loans.save(kims);
+		Loan grannys = Loan.toOutsider(drill, "Granny", LocalDate.now(), Instant.now());
+		grannys.markReturned(Instant.now());
+		loans.save(grannys);
+
+		zuzanaDeletesHerAccount();
+
+		mvc.perform(get("/loans").with(as(alex)))
+			.andExpect(content().string(containsString("to Kim")))
+			.andExpect(content().string(containsString("to Granny")))
+			.andExpect(content().string(containsString("to a deleted account")));
+		assertThat(loans.findById(kims.getId()).orElseThrow().getMessage()).isEqualTo("Kim's note");
+	}
+
+	// The kept loan has no borrower to compare with, nor has a loan to someone outside the app.
+	@Test
+	void withdrawingALoanWithoutABorrowerIsNotFound() throws Exception {
+		Loan kept = borrowAndReturn();
+		zuzanaDeletesHerAccount();
+		Loan outside = loans.save(Loan.toOutsider(drill, "Granny", LocalDate.now(), Instant.now()));
+
+		for (Loan loan : List.of(kept, outside)) {
+			mvc.perform(post("/loans/{id}/cancel", loan.getId()).with(as(alex)).with(csrf()))
+				.andExpect(status().isNotFound());
+		}
+	}
+
+	@Test
+	void aKeptLoanIsNotTreatedAsAPersonOutsideTheApp() throws Exception {
+		borrowAndReturn();
+		zuzanaDeletesHerAccount();
+
+		assertThat(loans.findAll()).singleElement().satisfies(loan -> {
+			assertThat(loan.isBorrowerDeleted()).isTrue();
+			assertThat(loan.isOutsideApp()).isFalse();
+		});
+		assertThat(loanService.outsiderNamesOf(alex.getId())).isEmpty();
+	}
+
+	// Log lines outlive the account. One with a loan's id and the borrower's address or user id
+	// would say who a kept loan belonged to.
+	@Test
+	void failedEmailsDontLogWhoTheLoanIsWith(CapturedOutput log) {
+		doThrow(new MailSendException("550 no mailbox <zuzana@example.com>")).when(mailSender)
+			.send(any(MimeMessage.class));
+
+		Loan loan = borrow();
+		reminders.sendReminders(LocalDate.now().plusDays(6));
+
+		assertThat(log.getAll().lines().filter(line -> line.contains("loan " + loan.getId()))).hasSize(2)
+			.allSatisfy(line -> assertThat(line).contains("550 no mailbox").doesNotContain("user " + zuzana.getId()));
+		assertThat(log.getAll()).doesNotContain("zuzana@example.com");
+	}
+
+	@Test
+	void settingsSaysWhatStays() throws Exception {
+		mvc.perform(get("/settings").with(as(zuzana)))
+			.andExpect(content().string(containsString("stay in their owner&#39;s history as lent to a deleted account")));
+		mvc.perform(get("/settings").with(as(zuzana)).header("Accept-Language", "cs"))
+			.andExpect(content().string(containsString("zůstanou v historii vlastníka jako půjčené smazanému účtu")));
+	}
+}

@@ -108,7 +108,8 @@
         <li th:each="loan : ${o.history}">
           <span th:text="${loan.item.name}">Catan</span>
           <span class="muted" th:text="${loan.isBorrowedBy(#authentication.principal.id())}
-                ? #{common.from(${loan.item.owner.displayName})} : #{loans.historyTo(${loan.borrowerDisplayName})}">to Sam</span>
+                ? #{common.from(${loan.item.owner.displayName})}
+                : (${loan.borrowerDeleted} ? #{loans.historyToDeleted} : #{loans.historyTo(${loan.borrowerDisplayName})})">to Sam</span>
           <span class="tag" th:text="#{${'loan.status.' + loan.status.name()}}">Returned</span>
         </li>
       </ul>

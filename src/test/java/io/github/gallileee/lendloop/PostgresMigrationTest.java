@@ -9,6 +9,7 @@ import io.github.gallileee.lendloop.group.GroupService;
 import io.github.gallileee.lendloop.group.ItemFilter;
 import io.github.gallileee.lendloop.item.Category;
 import io.github.gallileee.lendloop.item.Item;
+import io.github.gallileee.lendloop.loan.DeletedBorrowerMigrationTest;
 import io.github.gallileee.lendloop.loan.Loan;
 import io.github.gallileee.lendloop.loan.LoanRepository;
 import io.github.gallileee.lendloop.loan.LoanService;
@@ -23,12 +24,14 @@ import io.github.gallileee.lendloop.security.EmailChangeService;
 import io.github.gallileee.lendloop.security.EmailVerificationService;
 import io.github.gallileee.lendloop.security.PasswordResetService;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.datasource.DriverManagerDataSource;
 import org.springframework.transaction.support.TransactionTemplate;
 import io.github.gallileee.lendloop.item.ItemService;
 import io.github.gallileee.lendloop.user.AppUser;
 import io.github.gallileee.lendloop.user.AppUserRepository;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.jdbc.autoconfigure.JdbcConnectionDetails;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.annotation.Import;
 import org.testcontainers.junit.jupiter.Testcontainers;
@@ -73,6 +76,9 @@ class PostgresMigrationTest {
 
 	@Autowired
 	TransactionTemplate transactions;
+
+	@Autowired
+	JdbcConnectionDetails postgres;
 
 	// Password reset tokens: the delete queries and the insert, on PostgreSQL. (Without a mail
 	// server the email only goes to the log.)
@@ -202,7 +208,8 @@ class PostgresMigrationTest {
 		assertThat(loans.findOutsiderNamesOf(owner.getId())).containsExactly("Neighbour");
 	}
 
-	// Deleting an account finds its open requests and takes everything with it (on delete cascade).
+	// Deleting an account finds its open requests and takes everything with it (on delete cascade),
+	// except the loans it returned, which stay without it (V21).
 	@Test
 	void deletingAnAccountWorksOnPostgres() {
 		AppUser owner = users.save(new AppUser("pg-stays@example.com", "Stays", "{noop}irrelevant"));
@@ -218,6 +225,10 @@ class PostgresMigrationTest {
 		Item tent = itemService.create(leaver.getId(), itemForm);
 		Loan fromLeaver = loanService.request(projector.getId(), leaver.getId(), null);
 		Loan toLeaver = loanService.request(tent.getId(), owner.getId(), null);
+		Item ladder = itemService.create(owner.getId(), itemForm);
+		Loan returned = loanService.request(ladder.getId(), leaver.getId(), "It's me");
+		loanService.approve(returned.getId(), owner.getId(), LocalDate.now().plusDays(7));
+		loanService.markReturned(returned.getId(), owner.getId());
 
 		assertThat(accountDeletion.delete(leaver.getId(), "secret", "192.0.2.1"))
 			.isEqualTo(AccountDeletionService.Result.DELETED);
@@ -225,7 +236,23 @@ class PostgresMigrationTest {
 		assertThat(users.findById(leaver.getId())).isEmpty();
 		assertThat(loans.findAllById(List.of(fromLeaver.getId(), toLeaver.getId()))).isEmpty();
 		assertThat(loanService.overview(owner.getId()).incomingRequests()).isEmpty();
+		assertThat(loanService.overview(owner.getId()).history()).singleElement().satisfies(kept -> {
+			assertThat(kept.getId()).isEqualTo(returned.getId());
+			assertThat(kept.isBorrowerDeleted()).isTrue();
+			assertThat(kept.getBorrower()).isNull();
+			assertThat(kept.getMessage()).isNull();
+		});
 		assertThat(groupService.isMember(group.getId(), owner.getId())).isTrue();
+	}
+
+	// V21 on loans that already exist, in a schema of its own: the app's was migrated while empty.
+	@Test
+	void deletedBorrowersMigrationKeepsExistingLoansOnPostgres() {
+		jdbc.execute("create schema v21");
+		String url = postgres.getJdbcUrl();
+		DeletedBorrowerMigrationTest.check(new DriverManagerDataSource(
+				url + (url.contains("?") ? "&" : "?") + "currentSchema=v21", postgres.getUsername(),
+				postgres.getPassword()), "v21");
 	}
 
 	@Test

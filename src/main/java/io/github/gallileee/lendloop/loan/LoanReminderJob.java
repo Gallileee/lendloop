@@ -1,5 +1,6 @@
 package io.github.gallileee.lendloop.loan;
 
+import io.github.gallileee.lendloop.mail.Mailer;
 import io.github.gallileee.lendloop.user.EmailList;
 import io.github.gallileee.lendloop.web.Dates;
 import java.time.LocalDate;
@@ -60,7 +61,7 @@ class LoanReminderJob {
 					}
 					catch (MailException ex) {
 						log.warn("Could not send the owner the {} reminder for loan {}: {}", kind, loan.getId(),
-								ex.getMessage());
+								Mailer.reasonWithoutAddresses(ex));
 						continue;
 					}
 				}
@@ -73,7 +74,7 @@ class LoanReminderJob {
 					sent++;
 				}
 				catch (MailException ex) {
-					log.warn("Could not send the {} reminder for loan {}: {}", kind, loan.getId(), ex.getMessage());
+					log.warn("Could not send the {} reminder for loan {}: {}", kind, loan.getId(), Mailer.reasonWithoutAddresses(ex));
 					continue;
 				}
 			}
@@ -84,7 +85,7 @@ class LoanReminderJob {
 					sent++;
 				}
 				catch (MailException ex) {
-					log.warn("Could not tell the owner that loan {} is overdue: {}", loan.getId(), ex.getMessage());
+					log.warn("Could not tell the owner that loan {} is overdue: {}", loan.getId(), Mailer.reasonWithoutAddresses(ex));
 				}
 			}
 			// Recorded even if nobody wanted an email, so the owner notice stays a one-off.

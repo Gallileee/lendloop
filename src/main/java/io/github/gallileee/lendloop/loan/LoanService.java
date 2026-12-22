@@ -177,7 +177,7 @@ public class LoanService {
 	@Transactional
 	public Loan cancel(Long loanId, Long borrowerId) {
 		Loan loan = loans.findWithParties(loanId)
-			.filter(l -> l.getBorrower().getId().equals(borrowerId))
+			.filter(l -> l.isBorrowedBy(borrowerId))
 			.orElseThrow(() -> new LoanNotFoundException(loanId));
 		loan.cancel(clock.instant());
 		events.publishEvent(new RequestEvent(loan.getId(), RequestEvent.Kind.WITHDRAWN));

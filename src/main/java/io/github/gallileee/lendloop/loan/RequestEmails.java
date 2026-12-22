@@ -1,5 +1,6 @@
 package io.github.gallileee.lendloop.loan;
 
+import io.github.gallileee.lendloop.mail.Mailer;
 import io.github.gallileee.lendloop.user.AppUser;
 import io.github.gallileee.lendloop.user.EmailList;
 import java.time.Clock;
@@ -65,7 +66,9 @@ class RequestEmails {
 			mailer.sendRequestEmail(loan, kind);
 		}
 		catch (MailException e) {
-			log.warn("Could not email user {} about loan {} ({})", to.getId(), loan.getId(), kind, e);
+			// No user id and no address next to the loan's id: the line may outlive the borrower's account.
+			log.warn("Could not email the {} about loan {} ({}): {}", kind.toOwner() ? "owner" : "borrower",
+					loan.getId(), kind, Mailer.reasonWithoutAddresses(e));
 			return;
 		}
 		if (kind == RequestEvent.Kind.REQUESTED) {

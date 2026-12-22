@@ -79,6 +79,13 @@ public class Mailer {
 		return message;
 	}
 
+	// Why an email failed, for a log line that also names a loan. Mail servers and providers repeat
+	// the recipient's address in their errors, and such a line would still say who a loan was with
+	// after that person has deleted their account.
+	public static String reasonWithoutAddresses(Exception e) {
+		return String.valueOf(e.getMessage()).replaceAll("[^\\s<>()\\[\\],;:\"]+@[^\\s<>()\\[\\],;:\"]+", "(address)");
+	}
+
 	// Names and other user input go into subjects; a control character (e.g. a line break)
 	// there could start a new mail header.
 	public static String singleLine(String text) {

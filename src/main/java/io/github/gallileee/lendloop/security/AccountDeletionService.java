@@ -20,8 +20,9 @@ import org.springframework.transaction.annotation.Transactional;
 // the owner's own notes and don't block.
 //
 // Everything else goes with the account: groups they are alone in, their memberships, their items
-// with every loan and request about them, their own requests and loans as a borrower, and their
-// tokens (on delete cascade). Other sessions end on their next request: SessionVersionFilter ends
+// with every loan and request about them, their own requests, and their tokens (on delete cascade).
+// Only the loans they returned stay, in the owners' history, with nothing left that says whose they
+// were (LoanRepository.forgetBorrower). Other sessions end on their next request: SessionVersionFilter ends
 // sessions of accounts that no longer exist. The other person on an open request is told by email
 // after the commit (DeletedAccountRequests).
 @Service
@@ -88,6 +89,7 @@ public class AccountDeletionService {
 			groups.deleteById(groupId);
 		}
 		openRequests.accountIsBeingDeleted(userId);
+		loans.forgetBorrower(userId);
 		users.deleteAccount(userId);
 		log.info("User {} deleted their account", userId);
 		return Result.DELETED;

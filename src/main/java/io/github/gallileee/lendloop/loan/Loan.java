@@ -32,7 +32,8 @@ public class Loan {
 	@JoinColumn(name = "item_id", nullable = false)
 	private Item item;
 
-	// An app user, or null when the item went to someone outside the app (borrowerName).
+	// An app user, or null when the item went to someone outside the app (borrowerName) or the
+	// borrower has deleted their account since (borrowerDeleted).
 	@ManyToOne(fetch = FetchType.LAZY)
 	@JoinColumn(name = "borrower_id")
 	private AppUser borrower;
@@ -40,6 +41,11 @@ public class Loan {
 	// The name the owner typed for someone who isn't on Lendloop; null for app users.
 	@Column(name = "borrower_name")
 	private String borrowerName;
+
+	// The borrower deleted their account after returning the item (V21). The loan stays for the
+	// owner with nothing about who it was. Set only by LoanRepository.forgetBorrower.
+	@Column(name = "borrower_deleted", nullable = false, insertable = false, updatable = false)
+	private boolean borrowerDeleted;
 
 	@Enumerated(EnumType.STRING)
 	@Column(nullable = false)
@@ -138,14 +144,19 @@ public class Loan {
 	}
 
 	public boolean isOutsideApp() {
-		return borrower == null;
+		return borrowerName != null;
+	}
+
+	public boolean isBorrowerDeleted() {
+		return borrowerDeleted;
 	}
 
 	public boolean isBorrowedBy(Long userId) {
 		return borrower != null && borrower.getId().equals(userId);
 	}
 
-	// Who has (or asked for) the item, for pages and emails.
+	// Who has (or asked for) the item, for pages and emails. Null if the borrower deleted their
+	// account; the pages then say so in their own language.
 	public String getBorrowerDisplayName() {
 		return borrower != null ? borrower.getDisplayName() : borrowerName;
 	}
@@ -209,7 +220,8 @@ public class Loan {
 		return item;
 	}
 
-	// Null for a loan to someone outside the app; see isOutsideApp().
+	// Null for a loan to someone outside the app or whose borrower deleted their account; see
+	// isOutsideApp() and isBorrowerDeleted().
 	public AppUser getBorrower() {
 		return borrower;
 	}
