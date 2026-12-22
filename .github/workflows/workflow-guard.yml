@@ -20,4 +20,4 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
           persist-credentials: false
-      - uses: Gallileee/workflow-guard@ea609d2cf0e3a92fd27c2cd1134c8793a5c0c695  # v0.38.0
+      - uses: Gallileee/workflow-guard@23ccc27bd819b366dd24bc3e2f70320fe91acae3  # v0.44.0
