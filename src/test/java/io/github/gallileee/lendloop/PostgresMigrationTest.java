@@ -15,8 +15,10 @@ import io.github.gallileee.lendloop.loan.LoanService;
 import io.github.gallileee.lendloop.loan.LoanStatus;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.util.List;
 import org.springframework.dao.DataIntegrityViolationException;
 import io.github.gallileee.lendloop.item.ItemForm;
+import io.github.gallileee.lendloop.security.AccountDeletionService;
 import io.github.gallileee.lendloop.security.EmailChangeService;
 import io.github.gallileee.lendloop.security.EmailVerificationService;
 import io.github.gallileee.lendloop.security.PasswordResetService;
@@ -65,6 +67,9 @@ class PostgresMigrationTest {
 
 	@Autowired
 	EmailChangeService emailChanges;
+
+	@Autowired
+	AccountDeletionService accountDeletion;
 
 	@Autowired
 	TransactionTemplate transactions;
@@ -195,6 +200,32 @@ class PostgresMigrationTest {
 			.contains("Neighbour");
 		// Name suggestions: group by + order by an aggregate + limit, on PostgreSQL.
 		assertThat(loans.findOutsiderNamesOf(owner.getId())).containsExactly("Neighbour");
+	}
+
+	// Deleting an account finds its open requests and takes everything with it (on delete cascade).
+	@Test
+	void deletingAnAccountWorksOnPostgres() {
+		AppUser owner = users.save(new AppUser("pg-stays@example.com", "Stays", "{noop}irrelevant"));
+		AppUser leaver = users.save(new AppUser("pg-leaves@example.com", "Leaves", "{noop}secret"));
+		GroupForm groupForm = new GroupForm();
+		groupForm.setName("Leaving club");
+		AppGroup group = groupService.create(owner.getId(), groupForm);
+		groupService.join(group.getInviteToken(), leaver.getId());
+		ItemForm itemForm = new ItemForm();
+		itemForm.setName("Projector");
+		itemForm.setCategory(Category.OTHER);
+		Item projector = itemService.create(owner.getId(), itemForm);
+		Item tent = itemService.create(leaver.getId(), itemForm);
+		Loan fromLeaver = loanService.request(projector.getId(), leaver.getId(), null);
+		Loan toLeaver = loanService.request(tent.getId(), owner.getId(), null);
+
+		assertThat(accountDeletion.delete(leaver.getId(), "secret", "192.0.2.1"))
+			.isEqualTo(AccountDeletionService.Result.DELETED);
+
+		assertThat(users.findById(leaver.getId())).isEmpty();
+		assertThat(loans.findAllById(List.of(fromLeaver.getId(), toLeaver.getId()))).isEmpty();
+		assertThat(loanService.overview(owner.getId()).incomingRequests()).isEmpty();
+		assertThat(groupService.isMember(group.getId(), owner.getId())).isTrue();
 	}
 
 	@Test

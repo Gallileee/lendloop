@@ -34,6 +34,7 @@ import java.time.LocalDate;
 import java.util.List;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Consumer;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -45,6 +46,7 @@ import org.springframework.mail.javamail.JavaMailSender;
 import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.ResultActions;
+import org.springframework.transaction.support.TransactionTemplate;
 
 // Who hears by email about the open requests that disappear with a deleted account, and what the
 // email says. Alex owns "Flat 4B" with Sam and Kim in it; Alex owns Catan, Sam owns a tent. Sam is
@@ -77,6 +79,12 @@ class DeletedAccountEmailTests extends WebTest {
 
 	@Autowired
 	GroupService groupService;
+
+	@Autowired
+	DeletedAccountRequests openRequests;
+
+	@Autowired
+	TransactionTemplate transactions;
 
 	AppUser alex;
 	AppUser sam;
@@ -291,6 +299,20 @@ class DeletedAccountEmailTests extends WebTest {
 	}
 
 	@Test
+	void aDeletionThatIsRolledBackSendsNothing() throws Exception {
+		ask(sam, catan);
+
+		transactions.executeWithoutResult(transaction -> {
+			openRequests.accountIsBeingDeleted(sam.getId());
+			users.deleteAccount(sam.getId());
+			transaction.setRollbackOnly();
+		});
+
+		assertThat(sent()).isEmpty();
+		assertThat(users.findById(sam.getId())).isPresent();
+	}
+
+	@Test
 	void aFailureForOnePersonNeitherUndoesTheDeletionNorStopsTheNext() throws Exception {
 		ask(sam, catan);
 		ask(kim, tent);
@@ -311,11 +333,15 @@ class DeletedAccountEmailTests extends WebTest {
 	void aMailServerThatHangsDoesntHoldUpTheDeletion() throws Exception {
 		ask(sam, catan);
 		CountDownLatch serverAnswers = new CountDownLatch(1);
-		doAnswer(invocation -> serverAnswers.await(20, TimeUnit.SECONDS)).when(mailSender)
-			.send(any(MimeMessage.class));
+		AtomicBoolean sendingEnded = new AtomicBoolean();
+		doAnswer(invocation -> {
+			serverAnswers.await(10, TimeUnit.SECONDS);
+			sendingEnded.set(true);
+			return null;
+		}).when(mailSender).send(any(MimeMessage.class));
 		try {
 			deleteSam();
-			assertThat(serverAnswers.getCount()).as("the page answered before the mail server did").isEqualTo(1);
+			assertThat(sendingEnded).as("the page answered before the mail server did").isFalse();
 		}
 		finally {
 			serverAnswers.countDown();
