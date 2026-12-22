@@ -4,6 +4,7 @@ import io.github.gallileee.lendloop.group.AppGroupRepository;
 import io.github.gallileee.lendloop.group.GroupMemberRepository;
 import io.github.gallileee.lendloop.loan.DeletedAccountRequests;
 import io.github.gallileee.lendloop.loan.LoanRepository;
+import io.github.gallileee.lendloop.loan.LoanService;
 import io.github.gallileee.lendloop.user.AppUser;
 import io.github.gallileee.lendloop.user.AppUserRepository;
 import java.util.List;
@@ -20,8 +21,9 @@ import org.springframework.transaction.annotation.Transactional;
 // the owner's own notes and don't block.
 //
 // Everything else goes with the account: groups they are alone in, their memberships, their items
-// with every loan and request about them, their own requests and loans as a borrower, and their
-// tokens (on delete cascade). Other sessions end on their next request: SessionVersionFilter ends
+// with every loan and request about them, their own requests, and their tokens (on delete cascade).
+// Only the loans they returned stay, in the owners' history, with nothing left that says whose they
+// were (LoanService.forgetBorrower). Other sessions end on their next request: SessionVersionFilter ends
 // sessions of accounts that no longer exist. The other person on an open request is told by email
 // after the commit (DeletedAccountRequests).
 @Service
@@ -33,17 +35,19 @@ public class AccountDeletionService {
 	private final GroupMemberRepository members;
 	private final AppGroupRepository groups;
 	private final LoanRepository loans;
+	private final LoanService loanService;
 	private final DeletedAccountRequests openRequests;
 	private final PasswordEncoder passwordEncoder;
 	private final LoginThrottle loginThrottle;
 
 	public AccountDeletionService(AppUserRepository users, GroupMemberRepository members, AppGroupRepository groups,
-			LoanRepository loans, DeletedAccountRequests openRequests, PasswordEncoder passwordEncoder,
+			LoanRepository loans, LoanService loanService, DeletedAccountRequests openRequests, PasswordEncoder passwordEncoder,
 			LoginThrottle loginThrottle) {
 		this.users = users;
 		this.members = members;
 		this.groups = groups;
 		this.loans = loans;
+		this.loanService = loanService;
 		this.openRequests = openRequests;
 		this.passwordEncoder = passwordEncoder;
 		this.loginThrottle = loginThrottle;
@@ -72,7 +76,13 @@ public class AccountDeletionService {
 	// here, in the same transaction as the delete, since the page was shown.
 	@Transactional
 	public Result delete(Long userId, String currentPassword, String ip) {
-		AppUser user = users.findById(userId).orElseThrow(() -> new IllegalStateException("No user " + userId));
+		// Locked first, so a request of theirs can't be approved between the check for blockers and
+		// the delete (LoanService.approve).
+		AppUser user = users.findAndLock(userId).orElse(null);
+		if (user == null) {
+			// Pressed twice: this one waited until the other was done.
+			return Result.DELETED;
+		}
 		if (loginThrottle.blockedFor(user.getEmail(), ip).isPresent()) {
 			return Result.TOO_MANY_ATTEMPTS;
 		}
@@ -88,6 +98,7 @@ public class AccountDeletionService {
 			groups.deleteById(groupId);
 		}
 		openRequests.accountIsBeingDeleted(userId);
+		loanService.forgetBorrower(userId);
 		users.deleteAccount(userId);
 		log.info("User {} deleted their account", userId);
 		return Result.DELETED;

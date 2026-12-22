@@ -2,15 +2,19 @@ package io.github.gallileee.lendloop.mail;
 
 import jakarta.mail.MessagingException;
 import jakarta.mail.internet.MimeMessage;
+import java.util.LinkedHashSet;
+import java.util.Set;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.mail.MailException;
 import org.springframework.mail.MailPreparationException;
+import org.springframework.mail.MailSendException;
 import org.springframework.mail.javamail.JavaMailSender;
 import org.springframework.mail.javamail.MimeMessageHelper;
 import org.springframework.stereotype.Component;
+import org.springframework.web.client.RestClientResponseException;
 
 // Sends the app's plain-text emails; every email of the app goes through send(). Two transports
 // (lendloop.mail.transport):
@@ -77,6 +81,30 @@ public class Mailer {
 			throw new MailPreparationException("Could not build the email to " + to, e);
 		}
 		return message;
+	}
+
+	// Why an email failed, for the log lines about loans: the types of the errors and the provider's
+	// HTTP status, e.g. "MailSendException, UnprocessableContent (HTTP 422)". Never their messages,
+	// because mail servers and providers repeat the recipient's address in them, in more forms than
+	// a pattern would catch, and the line would still say who a loan was with after that person has
+	// deleted their account.
+	public static String reason(MailException e) {
+		Set<String> reasons = new LinkedHashSet<>();
+		addReasons(e, reasons);
+		// The SMTP sender keeps what went wrong here, not as the cause.
+		if (e instanceof MailSendException failed) {
+			for (Exception each : failed.getMessageExceptions()) {
+				addReasons(each, reasons);
+			}
+		}
+		return String.join(", ", reasons);
+	}
+
+	private static void addReasons(Throwable e, Set<String> reasons) {
+		for (int depth = 0; e != null && depth < 10; e = e.getCause(), depth++) {
+			reasons.add(e.getClass().getSimpleName() + (e instanceof RestClientResponseException answer
+					? " (HTTP " + answer.getStatusCode().value() + ")" : ""));
+		}
 	}
 
 	// Names and other user input go into subjects; a control character (e.g. a line break)

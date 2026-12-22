@@ -5,6 +5,7 @@ import java.time.LocalDate;
 import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
+import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
@@ -12,13 +13,18 @@ import org.springframework.transaction.annotation.Transactional;
 
 // The fetch joins load what the pages show, because they render after the transaction
 // has ended (open-in-view is off). The borrower is a LEFT join: a loan to someone outside
-// the app has no borrower row and an inner join would drop it.
+// the app, or whose borrower deleted their account, has no borrower row and an inner join would
+// drop it.
 public interface LoanRepository extends JpaRepository<Loan, Long> {
 
 	@Query("""
 			select l from Loan l join fetch l.item i join fetch i.owner left join fetch l.borrower
 			where l.id = :id""")
 	Optional<Loan> findWithParties(Long id);
+
+	// Empty for someone else's item and for a loan to someone outside the app.
+	@Query("select l.borrower.id from Loan l where l.id = :id and l.item.owner.id = :ownerId")
+	Optional<Long> findBorrowerId(Long id, Long ownerId);
 
 	// Loans of things I own, in the given statuses.
 	@Query("""
@@ -41,6 +47,17 @@ public interface LoanRepository extends JpaRepository<Loan, Long> {
 			order by l.requestedAt desc
 			limit 20""")
 	List<Loan> findRecentClosed(Long userId, Collection<LoanStatus> statuses);
+
+	// An item's loans (not requests nobody agreed to), newest first; the id keeps pages stable.
+	// The borrowers come along, so a page is one query however many people are on it.
+	@Query("""
+			select l from Loan l left join fetch l.borrower
+			where l.item.id = :itemId and l.status in ('ACTIVE', 'RETURNED')
+			order by l.decidedAt desc, l.id desc""")
+	List<Loan> findLoansOfItem(Long itemId, Pageable page);
+
+	@Query("select count(l) from Loan l where l.item.id = :itemId and l.status in ('ACTIVE', 'RETURNED')")
+	long countLoansOfItem(Long itemId);
 
 	@Query("select l from Loan l left join fetch l.borrower where l.item.id in :itemIds and l.status = 'ACTIVE'")
 	List<Loan> findActiveForItems(Collection<Long> itemIds);
@@ -69,19 +86,32 @@ public interface LoanRepository extends JpaRepository<Loan, Long> {
 	List<Loan> findActiveDueBy(LocalDate dueBy);
 
 	// Only touches the reminder column, so it can't overwrite a status change (e.g. "returned")
-	// made while the email was being sent.
+	// made while the email was being sent. Not on a loan returned by then: its borrower may have
+	// deleted their account, and nothing about their emails may come back into the row.
 	@Transactional
 	@Modifying
-	@Query("update Loan l set l.lastReminderOn = :day where l.id = :id")
+	@Query("update Loan l set l.lastReminderOn = :day where l.id = :id and l.status = 'ACTIVE'")
 	void recordReminder(Long id, LocalDate day);
 
 	// The same for the request email: only this column, so a withdrawal or an answer made while the
 	// email was being sent stays. Not mapped as updatable on Loan, so a later save of the loan
-	// can't write it back to null either.
+	// can't write it back to null either. Not on a loan whose borrower has deleted their account.
 	@Transactional
 	@Modifying
-	@Query("update Loan l set l.ownerEmailedAt = :at where l.id = :id")
+	@Query("update Loan l set l.ownerEmailedAt = :at where l.id = :id and l.borrowerDeleted = false")
 	void recordOwnerEmailed(Long id, Instant at);
+
+	@Query("select l from Loan l where l.borrower.id = :borrowerId and l.status = 'RETURNED'")
+	List<Loan> findReturnedBy(Long borrowerId);
+
+	// See LoanService.forgetBorrower. requested_at can't be empty, so it repeats the day of lending.
+	@Modifying(flushAutomatically = true, clearAutomatically = true)
+	@Query("""
+			update Loan l set l.borrower = null, l.borrowerDeleted = true, l.message = null,
+			l.lastReminderOn = null, l.ownerEmailedAt = null,
+			l.requestedAt = :lentOn, l.decidedAt = :lentOn, l.returnedAt = :returnedOn
+			where l.id = :id""")
+	void forgetBorrower(Long id, Instant lentOn, Instant returnedOn);
 
 	// Names of people outside the app this owner has lent to, most recently used first.
 	@Query("""
@@ -92,13 +122,20 @@ public interface LoanRepository extends JpaRepository<Loan, Long> {
 			limit 50""")
 	List<String> findOutsiderNamesOf(Long ownerId);
 
-	// Open requests whose owner chose the daily email (RequestDigestJob) and hasn't been emailed
-	// about them yet, by owner and then in the order they were made.
+	// Owners who chose the daily email (RequestDigestJob) and have open requests they haven't been
+	// emailed about yet.
+	@Query("""
+			select distinct o.id from Loan l join l.item i join i.owner o
+			where l.status = 'REQUESTED' and l.ownerEmailedAt is null and o.requestDigest = true
+			order by o.id""")
+	List<Long> findOwnersForDigest();
+
+	// Those requests of one such owner, in the order they were made.
 	@Query("""
 			select l from Loan l join fetch l.item i join fetch i.owner o join fetch l.borrower
-			where l.status = 'REQUESTED' and l.ownerEmailedAt is null and o.requestDigest = true
-			order by o.id, l.id""")
-	List<Loan> findRequestsForDigest();
+			where o.id = :ownerId and l.status = 'REQUESTED' and l.ownerEmailedAt is null and o.requestDigest = true
+			order by l.id""")
+	List<Loan> findRequestsForDigest(Long ownerId);
 
 	@Query("select count(l) from Loan l where l.item.owner.id = :ownerId and l.status = 'REQUESTED'")
 	long countOpenRequestsFor(Long ownerId);

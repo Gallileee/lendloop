@@ -18,7 +18,9 @@ import java.util.Set;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 import org.springframework.context.ApplicationEventPublisher;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 // Who may do what with a loan. The Loan entity checks which status changes are possible;
@@ -39,6 +41,7 @@ public class LoanService {
 	static final int MAX_LOAN_DAYS = 365;
 	static final int DEFAULT_LOAN_DAYS = 14;
 	static final int MAX_NAME_LENGTH = 60;
+	static final int HISTORY_PAGE_SIZE = 20;
 
 	// Every status that isn't open, so a new closing status shows up in the history by itself.
 	private static final Set<LoanStatus> CLOSED = EnumSet.copyOf(
@@ -66,6 +69,10 @@ public class LoanService {
 	// Everything the loans page shows, from the point of view of one user.
 	public record Overview(List<Loan> incomingRequests, List<Loan> lentOut, List<Loan> borrowed,
 			List<Loan> myRequests, List<Loan> history) {
+	}
+
+	// One page of an item's loans; pages count from 1, also when there are no loans.
+	public record ItemHistory(Item item, List<Loan> loans, long total, int page, int pages) {
 	}
 
 	// The dates a return-date input offers: today at the earliest, a suggestion, a year at most.
@@ -122,6 +129,13 @@ public class LoanService {
 
 	@Transactional
 	public Loan approve(Long loanId, Long ownerId, LocalDate dueDate) {
+		// If the borrower is deleting their account right now, this waits until that is done. The
+		// other way round, the deletion waits for this and then finds a loan that isn't back yet.
+		loans.findBorrowerId(loanId, ownerId).ifPresent(borrowerId -> {
+			if (users.findAndLock(borrowerId).isEmpty()) {
+				throw new LoanRuleException("loan.rule.gone");
+			}
+		});
 		Loan loan = asOwner(loanId, ownerId);
 		requireValidDueDate(dueDate);
 		if (loans.existsByItemIdAndStatus(loan.getItem().getId(), LoanStatus.ACTIVE)) {
@@ -177,11 +191,25 @@ public class LoanService {
 	@Transactional
 	public Loan cancel(Long loanId, Long borrowerId) {
 		Loan loan = loans.findWithParties(loanId)
-			.filter(l -> l.getBorrower().getId().equals(borrowerId))
+			.filter(l -> l.isBorrowedBy(borrowerId))
 			.orElseThrow(() -> new LoanNotFoundException(loanId));
 		loan.cancel(clock.instant());
 		events.publishEvent(new RequestEvent(loan.getId(), RequestEvent.Kind.WITHDRAWN));
 		return loan;
+	}
+
+	// Before an account is deleted, in the same transaction: the loans it returned stay in the owners'
+	// history with nothing left about who it was. Only what the history shows is kept: the item, the
+	// due date, and the days it was lent and returned. The exact times go too, because they could be
+	// matched with an email or a server log. What isn't returned keeps its borrower, and so is
+	// deleted with the account (on delete cascade). The database checks that no user, name or message
+	// is left (V21).
+	@Transactional(propagation = Propagation.MANDATORY)
+	public void forgetBorrower(Long borrowerId) {
+		for (Loan loan : loans.findReturnedBy(borrowerId)) {
+			loans.forgetBorrower(loan.getId(), dates.startOfDay(loan.getDecidedAt()),
+					dates.startOfDay(loan.getReturnedAt()));
+		}
 	}
 
 	@Transactional(readOnly = true)
@@ -192,6 +220,19 @@ public class LoanService {
 				loans.findForBorrower(userId, EnumSet.of(LoanStatus.ACTIVE)),
 				loans.findForBorrower(userId, EnumSet.of(LoanStatus.REQUESTED)),
 				loans.findRecentClosed(userId, CLOSED));
+	}
+
+	// Who had this item and when, for its owner only: someone else's item is "not found", like one
+	// that doesn't exist. A page outside the range shows the nearest one.
+	@Transactional(readOnly = true)
+	public ItemHistory historyOf(Long itemId, Long ownerId, int page) {
+		Item item = items.findByIdAndOwnerId(itemId, ownerId)
+			.orElseThrow(() -> new ItemNotFoundException(itemId));
+		long total = loans.countLoansOfItem(itemId);
+		int pages = (int) Math.max(1, (total + HISTORY_PAGE_SIZE - 1) / HISTORY_PAGE_SIZE);
+		int shown = Math.min(Math.max(1, page), pages);
+		return new ItemHistory(item, loans.findLoansOfItem(itemId, PageRequest.of(shown - 1, HISTORY_PAGE_SIZE)),
+				total, shown, pages);
 	}
 
 	@Transactional(readOnly = true)

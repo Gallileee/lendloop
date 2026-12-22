@@ -1,5 +1,43 @@
 # Progress log
 
+## 2026-12-22: Milestone 3aj, the image build no longer downloads Maven
+
+Why: the build stage ran `mvnw`, which downloads Maven from Maven Central every time. On 2026-12-20 that download failed (`wget: Failed to fetch apache-maven-...-bin.tar.gz`) and took the `container` job on `main` down with it, with nothing wrong in the code.
+
+Design: the build stage starts from `maven:3.10.0-eclipse-temurin-17`, pinned by digest: the version the wrapper uses, on the same JDK. `mvnw` stays for local work and the `test` job, and is no longer copied into the build. Dependabot proposes new versions of the image; the wrapper has to be updated with it by hand.
+
+Verified: the image builds locally (Docker) with no Maven download in the log; the `container` job runs the smoke test on it. Before, the *Build the image* step took 25 to 39 s (median 30 s, last 15 successful CI runs); the times after are in the pull request, since they can only be measured there.
+
+Trade-offs and limits:
+- This is about one download less that can fail, not about speed: the Maven image has to be pulled too.
+- The app's dependencies still come from Maven Central on every build. Caching them would need a Docker layer cache in CI.
+
+## 2026-12-22: Milestone 3ai, an item's loan history
+
+Why: the *Loans* page lists the last 20 closed loans of everything together, without dates. Nothing answered "who had the drill, and did it come back on time?", which is what the kept loans of 3ah are for.
+
+Design: `GET /items/{id}/history`, `LoanService.historyOf`. The item is looked up by id and owner, so someone else's id is the same 404 as a missing one. Two loan queries per page whatever its size: a count, and the loans with their borrowers in a left fetch join. The page number is clamped before the query, so 0, -1, 9999 or text show the nearest page. Newest first by `decided_at`, then id, so the order is stable between pages. Late is counted in days in the server's time zone (`Loan.daysLate`), as for "overdue". Plan: `docs/plans/2026-12-22-loan-history.md`.
+
+Also: a long name without spaces made the *Loans* history wider than a phone screen; it wraps now.
+
+Verified: `ItemHistoryTests` (13), and `historyOf` in `PostgresMigrationTest`. The packaged jar with 45 loans of one item and a scripted Edge: English light and Czech dark at 1440 and 375 px, paging, links from both pages, a 59-character name without spaces; no overflow, no console errors.
+
+## 2026-12-22: Milestone 3ah, returned loans outlive the borrower's account
+
+Why: next step 4. When a borrower deleted their account, the loans they had returned vanished from the owner's history (on delete cascade), so an owner lost the record of their own things.
+
+Design: V21 adds `loan.borrower_deleted` and loosens `ck_loan_one_borrower`; the foreign key keeps its cascade. `LoanService.forgetBorrower` runs in the deleting transaction just before the delete and unlinks only `RETURNED` loans, so whatever it leaves goes with the account as before. It clears the user, the message, `last_reminder_on` and `owner_emailed_at`, and cuts the times of lending and returning to their day, which is all the history shows (`requested_at` can't be empty, so it repeats the day of lending). The day of the deletion isn't stored, because it would link one person's loans together. The check refuses a deleted borrower with a user, name or message; it leaves out the two email times, so that a reminder run that overlaps the deletion can't fail on it. `isOutsideApp()` now means "has a typed name", not "has no user". Plan: `docs/plans/2026-12-22-loan-history.md`.
+
+Found on the way:
+- Log lines about failed emails had the loan's id next to the recipient's user id, and mail errors repeat the address. They would still have said who a kept loan belonged to; now they say "the borrower" and only the kind of error (`Mailer.reason`).
+- `POST /loans/{id}/cancel` on a loan without a user (someone outside the app) was a 500; now it's a 404.
+- Approving a request in the same moment its borrower deleted their account could say "Lent" for a loan that was already gone, or end in a 500. Both now lock the borrower's `app_user` row first (`AppUserRepository.findAndLock`), and a loan that vanishes under a decline or a withdrawal gives a message instead of an error page.
+- Not fixed: on a freshly migrated H2 database, saving a loan fails after about 30 minutes (Hikari's `max-lifetime`), because H2 evaluates `status in (...)` checks with the connection that created them. Reproduced with `max-lifetime=30000`. Local runs only; a restart helps.
+
+An independent test of the pull request found four more things, all fixed with a failing test first: a reminder run already under way still emailed someone who had left and wrote into the anonymous row, exact times stayed in it, masking addresses in the log missed quoted ones, and the approval race above.
+
+Verified: `DeletedBorrowerTests` (13), `DeletedBorrowerMigrationTest` on H2 and the same check in `PostgresMigrationTest` on PostgreSQL 17 (Docker). The packaged jar with a scripted Edge at 1440 and 375 px: borrow, return, delete the account, and the owner's Loans page says "to a deleted account"; no overflow, no console errors.
+
 ## 2026-12-22: Milestone 3ag, telling people about a deleted account's requests
 
 Why: next step 4. Deleting an account (3af) silently took its open borrow requests off the other person's Loans page: an owner could keep a thing aside for nobody, and a borrower would wait for an answer that can't come.
@@ -1082,4 +1120,3 @@ Not verified locally: the PostgreSQL test (needs Docker). CI runs it.
 1. A live instance: the owner creates the Render, Neon and mail accounts (an SMTP provider, or Resend with a verified domain and an API key for `MAIL_TRANSPORT=http`) and follows docs/DEPLOY.md; then check the sign-up email (try SMTP port 2525 first; if it times out, switch to `http`) and the client IP in the login-limit log. If reminders get skipped while asleep: a scheduled wake-up request.
 2. Request emails: if owners use the daily email, maybe let them choose its hour, or offer the same for the borrower's answers.
 3. Search: typo results next to real matches as a lower SearchRank tier, if a check with real group data shows they don't flood short searches.
-4. Account deletion: keep returned loans in owners' history under a placeholder name.

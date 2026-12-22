@@ -1,13 +1,11 @@
 package io.github.gallileee.lendloop.loan;
 
+import io.github.gallileee.lendloop.mail.Mailer;
 import io.github.gallileee.lendloop.user.AppUser;
 import io.github.gallileee.lendloop.user.EmailList;
 import java.time.Clock;
 import java.time.Instant;
-import java.util.ArrayList;
-import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Map;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.mail.MailException;
@@ -51,14 +49,14 @@ class RequestDigestJob {
 
 	// Returns how many emails were sent.
 	int sendDigests() {
-		Map<Long, List<Loan>> byOwner = new LinkedHashMap<>();
-		for (Loan loan : loans.findRequestsForDigest()) {
-			if (loan.getItem().getOwner().mayBeEmailed(EmailList.REQUESTS)) {
-				byOwner.computeIfAbsent(loan.getItem().getOwner().getId(), id -> new ArrayList<>()).add(loan);
-			}
-		}
 		int sent = 0;
-		for (List<Loan> requests : byOwner.values()) {
+		for (Long ownerId : loans.findOwnersForDigest()) {
+			// Read when this owner's turn comes: the emails before may have taken a while, and a
+			// request can be withdrawn, or gone with a deleted account, by now.
+			List<Loan> requests = loans.findRequestsForDigest(ownerId);
+			if (requests.isEmpty() || !requests.get(0).getItem().getOwner().mayBeEmailed(EmailList.REQUESTS)) {
+				continue;
+			}
 			AppUser owner = requests.get(0).getItem().getOwner();
 			try {
 				if (requests.size() == 1) {
@@ -69,8 +67,8 @@ class RequestDigestJob {
 				}
 			}
 			catch (MailException e) {
-				log.warn("Could not email user {} the {} new request(s); trying again next run", owner.getId(),
-						requests.size(), e);
+				log.warn("Could not email user {} the {} new request(s); trying again next run: {}", owner.getId(),
+						requests.size(), Mailer.reason(e));
 				continue;
 			}
 			sent++;

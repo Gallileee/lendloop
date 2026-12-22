@@ -1,0 +1,45 @@
+<!DOCTYPE html>
+<html lang="en" th:lang="${#locale.language}" xmlns:th="http://www.thymeleaf.org">
+<head th:replace="~{fragments :: head(#{history.pageTitle(${history.item.name})})}"></head>
+<body>
+  <header th:replace="~{fragments :: topbar}"></header>
+  <main>
+    <p class="breadcrumb"><a th:href="@{/items}" th:text="#{nav.myThings}">My things</a></p>
+    <h1 class="long-name" th:text="${history.item.name}">Catan</h1>
+    <h2 class="section-title"><th:block th:text="#{history.title}">Loan history</th:block>
+      <span th:if="${history.total > 0}" class="count" th:text="${history.total}">3</span></h2>
+
+    <p th:if="${history.total == 0}" class="card empty muted" th:text="#{history.empty}">
+      Nobody has borrowed this yet. Once someone does, you'll see here who had it and when it came back.
+    </p>
+
+    <ul th:if="${history.total > 0}" class="member-list card history">
+      <li th:each="loan : ${history.loans}">
+        <span class="history-who">
+          <th:block th:text="${loan.borrowerDeleted} ? #{history.deletedAccount} : ${loan.borrowerDisplayName}">Sam</th:block>
+          <span th:if="${loan.outsideApp}" class="hint" th:text="#{loans.notOnLendloop}">Not on Lendloop</span>
+          <span class="history-when" th:text="${loan.returnedAt == null}
+                ? #{history.since(${@dates.local(@dates.day(loan.decidedAt))})}
+                : #{history.period(${@dates.local(@dates.day(loan.decidedAt))}, ${@dates.local(@dates.day(loan.returnedAt))})}">
+            3 Nov 2026 – 12 Nov 2026</span>
+        </span>
+        <span th:if="${loan.returnedAt == null}" class="history-end"
+              th:insert="~{fragments :: due(${loan}, ${today})}"></span>
+        <th:block th:if="${loan.returnedAt != null}" th:with="late=${loan.daysLate(@dates.day(loan.returnedAt))}">
+          <span th:if="${late == 0}" class="status history-end" th:text="#{history.onTime}">Returned on time</span>
+          <span th:if="${late > 0}" class="status status-late history-end" th:text="#{history.late(${late})}">Returned 2 days late</span>
+        </th:block>
+      </li>
+    </ul>
+
+    <nav th:if="${history.pages > 1}" class="pager" th:aria-label="#{history.pager}">
+      <a th:if="${history.page > 1}" class="button button-secondary" rel="prev"
+         th:href="@{/items/{id}/history(id=${history.item.id},page=${history.page - 1})}" th:text="#{history.newer}">Newer</a>
+      <span class="muted" th:text="#{history.pageOf(${history.page}, ${history.pages})}">Page 2 of 3</span>
+      <a th:if="${history.page < history.pages}" class="button button-secondary" rel="next"
+         th:href="@{/items/{id}/history(id=${history.item.id},page=${history.page + 1})}" th:text="#{history.older}">Older</a>
+    </nav>
+  </main>
+  <footer th:replace="~{fragments :: footer}"></footer>
+</body>
+</html>

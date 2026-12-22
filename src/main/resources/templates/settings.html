@@ -188,6 +188,10 @@
           Deletes your account, your things with their loan history, and your requests, and takes you out
           of your groups. Groups where you're the only member are deleted too. This can't be undone.
         </p>
+        <p class="muted" th:text="#{settings.delete.kept}">
+          Things you borrowed and gave back stay in their owner's history as lent to a deleted account,
+          with the dates but without your name, your message or any link to you.
+        </p>
         <p class="muted" th:text="#{settings.delete.requests}">
           If you have open borrow requests, or someone has asked for your things, the other person may
           get an email that you're no longer on Lendloop. It has your name and the item, nothing else about you.

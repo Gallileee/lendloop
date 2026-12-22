@@ -3,6 +3,7 @@ package io.github.gallileee.lendloop.loan;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.argThat;
+import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.atLeast;
 import static org.mockito.Mockito.clearInvocations;
 import static org.mockito.Mockito.doThrow;
@@ -293,5 +294,24 @@ class RequestDigestTests extends WebTest {
 
 		assertThat(job.sendDigests()).isZero();
 		noMail();
+	}
+
+	// The next owner's requests are looked up only when their turn comes.
+	@Test
+	void aRequestWithdrawnWhileAnotherOwnersEmailIsSentIsLeftOut() throws Exception {
+		change(kim, user -> user.changeRequestDigest(true));
+		Item tent = items.save(new Item(kim, "Tent", null, Category.OUTDOOR, true));
+		ask(sam, catan, "");
+		ask(sam, tent, "");
+		doAnswer(invocation -> {
+			if (loanOf(sam, tent).getStatus() == LoanStatus.REQUESTED) {
+				withdraw(sam, tent);
+			}
+			return null;
+		}).when(mailSender).send(any(MimeMessage.class));
+
+		assertThat(job.sendDigests()).isOne();
+
+		assertThat(onlyMail().getTo()).containsExactly("alex@example.com");
 	}
 }

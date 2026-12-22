@@ -105,10 +105,13 @@
     <section th:unless="${#lists.isEmpty(o.history)}">
       <h2 class="section-title" th:text="#{loans.history}">History</h2>
       <ul class="member-list card history">
-        <li th:each="loan : ${o.history}">
-          <span th:text="${loan.item.name}">Catan</span>
+        <li th:each="loan : ${o.history}" th:with="mine=${loan.item.owner.id == #authentication.principal.id()}">
+          <!-- My thing: its name leads to everyone who had it. -->
+          <span><a th:if="${mine}" th:href="@{/items/{id}/history(id=${loan.item.id})}" th:text="${loan.item.name}">Catan</a>
+            <th:block th:unless="${mine}" th:text="${loan.item.name}">Catan</th:block></span>
           <span class="muted" th:text="${loan.isBorrowedBy(#authentication.principal.id())}
-                ? #{common.from(${loan.item.owner.displayName})} : #{loans.historyTo(${loan.borrowerDisplayName})}">to Sam</span>
+                ? #{common.from(${loan.item.owner.displayName})}
+                : (${loan.borrowerDeleted} ? #{loans.historyToDeleted} : #{loans.historyTo(${loan.borrowerDisplayName})})">to Sam</span>
           <span class="tag" th:text="#{${'loan.status.' + loan.status.name()}}">Returned</span>
         </li>
       </ul>

@@ -294,7 +294,11 @@ a.status { text-decoration: none; }
 .approve-form label { display: grid; gap: 4px; font-size: 0.875rem; font-weight: 600; }
 .approve-form input { width: auto; padding: 8px 10px; }
 .history li { flex-wrap: wrap; }
-.history .tag { margin-left: auto; }
+.history .tag, .history-end { margin-left: auto; }
+.long-name { overflow-wrap: anywhere; }
+.history li > span:not(.tag, .status) { min-width: 0; overflow-wrap: anywhere; }
+.history-when { display: block; color: var(--muted); font-size: 0.875rem; font-variant-numeric: tabular-nums; }
+.pager { display: flex; align-items: center; justify-content: center; gap: 16px; margin-top: 16px; }
 
 .filter {
   display: grid;

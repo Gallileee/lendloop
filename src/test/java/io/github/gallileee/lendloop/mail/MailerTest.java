@@ -1,11 +1,18 @@
 package io.github.gallileee.lendloop.mail;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatIllegalStateException;
 
+import jakarta.mail.SendFailedException;
+import java.util.Map;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.support.StaticListableBeanFactory;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.HttpStatus;
+import org.springframework.mail.MailSendException;
 import org.springframework.mail.javamail.JavaMailSender;
+import org.springframework.web.client.HttpClientErrorException;
 
 class MailerTest {
 
@@ -28,6 +35,18 @@ class MailerTest {
 		assertThatCode(() -> mailer("smtp")).doesNotThrowAnyException();
 		assertThatCode(() -> mailer("http")).doesNotThrowAnyException();
 		assertThatCode(() -> mailer("")).doesNotThrowAnyException();
+	}
+
+	// A provider's answer and an SMTP server's both repeat the address, here a quoted one.
+	@Test
+	void theReasonForTheLogSaysWhatFailedButNeverRepeatsAMessage() {
+		String address = "\"jan novak\"@example.com";
+		var refused = new MailSendException("Resend refused the email to " + address,
+				HttpClientErrorException.create(HttpStatus.UNPROCESSABLE_CONTENT, address, HttpHeaders.EMPTY, null, null));
+		var smtp = new MailSendException(Map.of(address, new SendFailedException("550 " + address)));
+
+		assertThat(Mailer.reason(refused)).isEqualTo("MailSendException, UnprocessableContent (HTTP 422)");
+		assertThat(Mailer.reason(smtp)).isEqualTo("MailSendException, SendFailedException");
 	}
 
 	// No sender of either kind (the local default): the email goes to the log, nothing throws.

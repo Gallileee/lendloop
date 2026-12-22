@@ -111,10 +111,10 @@ class AccountDeletionTests extends WebTest {
 		assertThat(users.findById(kim.getId())).isEmpty();
 		assertThat(items.findById(kimsTent.getId())).isEmpty();
 		assertThat(loans.findById(alexsRequest.getId())).isEmpty();
-		assertThat(loans.findById(kimsLoan.getId())).isEmpty();
 		assertThat(groups.findById(alone.getId())).as("a group Kim was alone in").isEmpty();
 		// Alex's things and group stay, without Kim.
 		assertThat(items.findById(alexsDrill.getId())).isPresent();
+		assertThat(loans.findById(kimsLoan.getId())).hasValueSatisfying(loan -> assertThat(loan.getBorrower()).isNull());
 		assertThat(groups.findById(flat.getId())).isPresent();
 		assertThat(groupService.isMember(flat.getId(), kim.getId())).isFalse();
 		assertThat(users.findById(alex.getId())).isPresent();
