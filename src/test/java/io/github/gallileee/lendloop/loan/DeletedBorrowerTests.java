@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.not;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.when;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
@@ -21,6 +22,7 @@ import io.github.gallileee.lendloop.group.GroupService;
 import io.github.gallileee.lendloop.item.Category;
 import io.github.gallileee.lendloop.item.Item;
 import io.github.gallileee.lendloop.item.ItemRepository;
+import io.github.gallileee.lendloop.security.AccountDeletionService;
 import io.github.gallileee.lendloop.security.AppUserDetails;
 import io.github.gallileee.lendloop.user.AppUser;
 import io.github.gallileee.lendloop.user.AppUserRepository;
@@ -30,6 +32,8 @@ import java.time.Instant;
 import java.time.LocalDate;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.atomic.AtomicBoolean;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -73,9 +77,14 @@ class DeletedBorrowerTests extends WebTest {
 	@Autowired
 	GroupService groupService;
 
+	@Autowired
+	AccountDeletionService accountDeletion;
+
 	AppUser alex;
 	AppUser zuzana;
 	Item drill;
+	AppGroup flat;
+	final List<String> sentTo = new CopyOnWriteArrayList<>();
 
 	@BeforeEach
 	void setUp() {
@@ -86,7 +95,7 @@ class DeletedBorrowerTests extends WebTest {
 		zuzana = users.save(zuzana);
 		GroupForm form = new GroupForm();
 		form.setName("Flat 4B");
-		AppGroup flat = groupService.create(alex.getId(), form);
+		flat = groupService.create(alex.getId(), form);
 		groupService.join(flat.getInviteToken(), zuzana.getId());
 		drill = items.save(new Item(alex, "Cordless drill", null, Category.TOOL, true));
 	}
@@ -138,9 +147,10 @@ class DeletedBorrowerTests extends WebTest {
 	// whether it may stay.
 	@Test
 	void noColumnOfTheKeptLoanSaysWhoItWas() throws Exception {
-		Loan loan = borrowAndReturn();
+		Loan loan = borrow();
 		loans.recordReminder(loan.getId(), LocalDate.now());
 		loans.recordOwnerEmailed(loan.getId(), Instant.now());
+		loanService.markReturned(loan.getId(), alex.getId());
 
 		zuzanaDeletesHerAccount();
 
@@ -228,6 +238,75 @@ class DeletedBorrowerTests extends WebTest {
 		assertThat(log.getAll().lines().filter(line -> line.contains("loan " + loan.getId()))).hasSize(2)
 			.allSatisfy(line -> assertThat(line).contains("550 no mailbox").doesNotContain("user " + zuzana.getId()));
 		assertThat(log.getAll()).doesNotContain("zuzana@example.com");
+	}
+
+	// What happens while the mail server is busy with the first email whose recipient this is.
+	private void duringTheEmailTo(String address, Runnable event) {
+		AtomicBoolean done = new AtomicBoolean();
+		doAnswer(invocation -> {
+			MimeMessage mail = invocation.getArgument(0);
+			sentTo.add(mail.getAllRecipients()[0].toString());
+			if (mail.getAllRecipients()[0].toString().equals(address) && done.compareAndSet(false, true)) {
+				event.run();
+			}
+			return null;
+		}).when(mailSender).send(any(MimeMessage.class));
+	}
+
+	private void returnAndDelete(Loan loan) {
+		loanService.markReturned(loan.getId(), alex.getId());
+		assertThat(accountDeletion.delete(zuzana.getId(), PASSWORD, "192.0.2.1"))
+			.isEqualTo(AccountDeletionService.Result.DELETED);
+	}
+
+	private AppUser confirmed(String name) {
+		AppUser user = new AppUser(name.toLowerCase() + "@example.com", name, "{noop}x");
+		user.markEmailVerified(Instant.now());
+		return users.save(user);
+	}
+
+	@Test
+	void aReminderRunDoesntEmailSomeoneWhoLeftWhileItWasSending() {
+		alex.markEmailVerified(Instant.now());
+		users.save(alex);
+		Item tent = items.save(new Item(alex, "Tent", null, Category.OUTDOOR, true));
+		Loan kims = new Loan(tent, confirmed("Kim"), null, Instant.now());
+		kims.approve(LocalDate.now().plusDays(1), Instant.now());
+		loans.save(kims);
+		Loan zuzanas = borrow();
+		duringTheEmailTo("kim@example.com", () -> returnAndDelete(zuzanas));
+
+		reminders.sendReminders(LocalDate.now().plusDays(8));
+
+		assertThat(sentTo).as("Kim's reminder and Alex's notice about Kim").containsExactly("kim@example.com", "alex@example.com");
+		assertThat(jdbc.queryForMap("select * from loan where id = ?", zuzanas.getId()).get("last_reminder_on")).isNull();
+	}
+
+	@Test
+	void theOwnerIsntToldAboutSomeoneWhoLeftDuringTheirOwnReminder() {
+		alex.markEmailVerified(Instant.now());
+		users.save(alex);
+		Loan zuzanas = borrow();
+		duringTheEmailTo("zuzana@example.com", () -> returnAndDelete(zuzanas));
+
+		reminders.sendReminders(LocalDate.now().plusDays(8));
+
+		assertThat(sentTo).containsExactly("zuzana@example.com");
+		assertThat(jdbc.queryForMap("select * from loan where id = ?", zuzanas.getId()).get("last_reminder_on")).isNull();
+	}
+
+	@Test
+	void aLapseEmailDoesntGoToSomeoneWhoLeftWhileTheOthersWereSent() throws Exception {
+		AppUser petr = confirmed("Petr");
+		groupService.join(flat.getInviteToken(), petr.getId());
+		loanService.request(drill.getId(), petr.getId(), null);
+		loanService.request(drill.getId(), zuzana.getId(), null);
+		duringTheEmailTo("petr@example.com",
+				() -> accountDeletion.delete(zuzana.getId(), PASSWORD, "192.0.2.1"));
+
+		groupService.delete(flat.getId(), alex.getId(), "Flat 4B");
+
+		assertThat(sentTo).containsExactly("petr@example.com");
 	}
 
 	@Test

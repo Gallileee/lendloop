@@ -2,6 +2,7 @@ package io.github.gallileee.lendloop.loan;
 
 import io.github.gallileee.lendloop.mail.Mailer;
 import io.github.gallileee.lendloop.user.AppUser;
+import io.github.gallileee.lendloop.user.AppUserRepository;
 import io.github.gallileee.lendloop.user.EmailList;
 import java.time.Clock;
 import java.util.ArrayList;
@@ -41,11 +42,13 @@ class RequestEmails {
 	private final LoanRepository loans;
 	private final ReminderMailer mailer;
 	private final Clock clock;
+	private final AppUserRepository users;
 
-	RequestEmails(LoanRepository loans, ReminderMailer mailer, Clock clock) {
+	RequestEmails(LoanRepository loans, ReminderMailer mailer, Clock clock, AppUserRepository users) {
 		this.loans = loans;
 		this.mailer = mailer;
 		this.clock = clock;
+		this.users = users;
 	}
 
 	// A new transaction, because the publishing one is over by now.
@@ -109,6 +112,11 @@ class RequestEmails {
 		}
 		byRecipient.forEach((id, lapses) -> {
 			try {
+				// The emails before this one may have taken a while: someone who has deleted their
+				// account since gets nothing more.
+				if (!users.existsById(id)) {
+					return;
+				}
 				if (lapses.size() == 1) {
 					mailer.sendRequestEmail(lapses.get(0).loan(), lapses.get(0).kind());
 				}

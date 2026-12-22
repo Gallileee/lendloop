@@ -47,11 +47,12 @@ class LoanReminderJob {
 	// Returns how many emails were sent.
 	int sendReminders(LocalDate today) {
 		int sent = 0;
-		for (Loan loan : loans.findActiveDueBy(today.plusDays(1))) {
-			ReminderKind kind = loan.reminderDueOn(today).orElse(null);
-			if (kind == null) {
+		for (Loan listed : loans.findActiveDueBy(today.plusDays(1))) {
+			Loan loan = stillDue(listed, today);
+			if (loan == null) {
 				continue;
 			}
+			ReminderKind kind = loan.reminderDueOn(today).orElseThrow();
 			if (loan.isOutsideApp()) {
 				// The owner is the only one emailed, so a failure can simply be retried next run.
 				if (loan.getItem().getOwner().mayBeEmailed(EmailList.LENT)) {
@@ -78,6 +79,11 @@ class LoanReminderJob {
 					continue;
 				}
 			}
+			// The borrower's email may have taken a while too.
+			loan = stillDue(loan, today);
+			if (loan == null) {
+				continue;
+			}
 			// The owner of an in-app loan hears once, with the borrower's first overdue reminder.
 			if (loan.ownerNoticeDueOn(today) && loan.getItem().getOwner().mayBeEmailed(EmailList.LENT)) {
 				try {
@@ -93,5 +99,17 @@ class LoanReminderJob {
 		}
 		log.info("Sent {} loan email(s) for {}", sent, today);
 		return sent;
+	}
+
+	// The loan as it is now, or null if it needs no reminder any more. A slow mail server can hold
+	// up a run for minutes; meanwhile the item may have come back and the borrower even deleted
+	// their account, and neither side should be emailed about it then.
+	private Loan stillDue(Loan listed, LocalDate today) {
+		if (listed.reminderDueOn(today).isEmpty()) {
+			return null;
+		}
+		return loans.findWithParties(listed.getId())
+			.filter(loan -> loan.reminderDueOn(today).isPresent())
+			.orElse(null);
 	}
 }

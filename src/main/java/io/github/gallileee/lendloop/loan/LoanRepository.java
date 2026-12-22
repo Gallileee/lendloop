@@ -82,18 +82,19 @@ public interface LoanRepository extends JpaRepository<Loan, Long> {
 	List<Loan> findActiveDueBy(LocalDate dueBy);
 
 	// Only touches the reminder column, so it can't overwrite a status change (e.g. "returned")
-	// made while the email was being sent.
+	// made while the email was being sent. Not on a loan returned by then: its borrower may have
+	// deleted their account, and nothing about their emails may come back into the row.
 	@Transactional
 	@Modifying
-	@Query("update Loan l set l.lastReminderOn = :day where l.id = :id")
+	@Query("update Loan l set l.lastReminderOn = :day where l.id = :id and l.status = 'ACTIVE'")
 	void recordReminder(Long id, LocalDate day);
 
 	// The same for the request email: only this column, so a withdrawal or an answer made while the
 	// email was being sent stays. Not mapped as updatable on Loan, so a later save of the loan
-	// can't write it back to null either.
+	// can't write it back to null either. Not on a loan whose borrower has deleted their account.
 	@Transactional
 	@Modifying
-	@Query("update Loan l set l.ownerEmailedAt = :at where l.id = :id")
+	@Query("update Loan l set l.ownerEmailedAt = :at where l.id = :id and l.borrowerDeleted = false")
 	void recordOwnerEmailed(Long id, Instant at);
 
 	// Before an account is deleted: the loans it returned stay in the owners' history with nothing
@@ -116,13 +117,20 @@ public interface LoanRepository extends JpaRepository<Loan, Long> {
 			limit 50""")
 	List<String> findOutsiderNamesOf(Long ownerId);
 
-	// Open requests whose owner chose the daily email (RequestDigestJob) and hasn't been emailed
-	// about them yet, by owner and then in the order they were made.
+	// Owners who chose the daily email (RequestDigestJob) and have open requests they haven't been
+	// emailed about yet.
+	@Query("""
+			select distinct o.id from Loan l join l.item i join i.owner o
+			where l.status = 'REQUESTED' and l.ownerEmailedAt is null and o.requestDigest = true
+			order by o.id""")
+	List<Long> findOwnersForDigest();
+
+	// Those requests of one such owner, in the order they were made.
 	@Query("""
 			select l from Loan l join fetch l.item i join fetch i.owner o join fetch l.borrower
-			where l.status = 'REQUESTED' and l.ownerEmailedAt is null and o.requestDigest = true
-			order by o.id, l.id""")
-	List<Loan> findRequestsForDigest();
+			where o.id = :ownerId and l.status = 'REQUESTED' and l.ownerEmailedAt is null and o.requestDigest = true
+			order by l.id""")
+	List<Loan> findRequestsForDigest(Long ownerId);
 
 	@Query("select count(l) from Loan l where l.item.owner.id = :ownerId and l.status = 'REQUESTED'")
 	long countOpenRequestsFor(Long ownerId);
