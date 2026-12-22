@@ -242,6 +242,8 @@ class PostgresMigrationTest {
 			assertThat(kept.getBorrower()).isNull();
 			assertThat(kept.getMessage()).isNull();
 		});
+		assertThat(loanService.historyOf(ladder.getId(), owner.getId(), 1).loans()).extracting(Loan::getId)
+			.containsExactly(returned.getId());
 		assertThat(groupService.isMember(group.getId(), owner.getId())).isTrue();
 	}
 

@@ -5,6 +5,7 @@ import java.time.LocalDate;
 import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
+import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
@@ -42,6 +43,17 @@ public interface LoanRepository extends JpaRepository<Loan, Long> {
 			order by l.requestedAt desc
 			limit 20""")
 	List<Loan> findRecentClosed(Long userId, Collection<LoanStatus> statuses);
+
+	// An item's loans (not requests nobody agreed to), newest first; the id keeps pages stable.
+	// The borrowers come along, so a page is one query however many people are on it.
+	@Query("""
+			select l from Loan l left join fetch l.borrower
+			where l.item.id = :itemId and l.status in ('ACTIVE', 'RETURNED')
+			order by l.decidedAt desc, l.id desc""")
+	List<Loan> findLoansOfItem(Long itemId, Pageable page);
+
+	@Query("select count(l) from Loan l where l.item.id = :itemId and l.status in ('ACTIVE', 'RETURNED')")
+	long countLoansOfItem(Long itemId);
 
 	@Query("select l from Loan l left join fetch l.borrower where l.item.id in :itemIds and l.status = 'ACTIVE'")
 	List<Loan> findActiveForItems(Collection<Long> itemIds);

@@ -18,6 +18,7 @@ import java.util.Set;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 import org.springframework.context.ApplicationEventPublisher;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -39,6 +40,7 @@ public class LoanService {
 	static final int MAX_LOAN_DAYS = 365;
 	static final int DEFAULT_LOAN_DAYS = 14;
 	static final int MAX_NAME_LENGTH = 60;
+	static final int HISTORY_PAGE_SIZE = 20;
 
 	// Every status that isn't open, so a new closing status shows up in the history by itself.
 	private static final Set<LoanStatus> CLOSED = EnumSet.copyOf(
@@ -66,6 +68,10 @@ public class LoanService {
 	// Everything the loans page shows, from the point of view of one user.
 	public record Overview(List<Loan> incomingRequests, List<Loan> lentOut, List<Loan> borrowed,
 			List<Loan> myRequests, List<Loan> history) {
+	}
+
+	// One page of an item's loans; pages count from 1, also when there are no loans.
+	public record ItemHistory(Item item, List<Loan> loans, long total, int page, int pages) {
 	}
 
 	// The dates a return-date input offers: today at the earliest, a suggestion, a year at most.
@@ -192,6 +198,19 @@ public class LoanService {
 				loans.findForBorrower(userId, EnumSet.of(LoanStatus.ACTIVE)),
 				loans.findForBorrower(userId, EnumSet.of(LoanStatus.REQUESTED)),
 				loans.findRecentClosed(userId, CLOSED));
+	}
+
+	// Who had this item and when, for its owner only: someone else's item is "not found", like one
+	// that doesn't exist. A page outside the range shows the nearest one.
+	@Transactional(readOnly = true)
+	public ItemHistory historyOf(Long itemId, Long ownerId, int page) {
+		Item item = items.findByIdAndOwnerId(itemId, ownerId)
+			.orElseThrow(() -> new ItemNotFoundException(itemId));
+		long total = loans.countLoansOfItem(itemId);
+		int pages = (int) Math.max(1, (total + HISTORY_PAGE_SIZE - 1) / HISTORY_PAGE_SIZE);
+		int shown = Math.min(Math.max(1, page), pages);
+		return new ItemHistory(item, loans.findLoansOfItem(itemId, PageRequest.of(shown - 1, HISTORY_PAGE_SIZE)),
+				total, shown, pages);
 	}
 
 	@Transactional(readOnly = true)

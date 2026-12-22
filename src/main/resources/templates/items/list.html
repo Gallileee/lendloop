@@ -56,6 +56,8 @@
               <button type="submit" class="button" th:text="#{common.lendIt}">Lend it</button>
             </form>
           </details>
+          <a class="button button-secondary" th:href="@{/items/{id}/history(id=${item.id})}"
+             th:attr="aria-label=#{items.history.label(${item.name})}" th:text="#{items.history}">History</a>
           <a class="button button-secondary" th:href="@{/items/{id}/edit(id=${item.id})}"
              th:attr="aria-label=#{items.edit.label(${item.name})}" th:text="#{items.edit}">Edit</a>
           <form th:action="@{/items/{id}/delete(id=${item.id})}" method="post"

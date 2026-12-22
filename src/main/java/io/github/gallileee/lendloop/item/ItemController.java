@@ -139,6 +139,25 @@ public class ItemController {
 		return "redirect:/items";
 	}
 
+	// Who had the item and when; only its owner (LoanService.historyOf).
+	@GetMapping("/{id}/history")
+	String history(@AuthenticationPrincipal AppUserDetails me, @PathVariable Long id,
+			@RequestParam(defaultValue = "1") String page, Model model) {
+		model.addAttribute("history", loanService.historyOf(id, me.id(), pageNumber(page)));
+		model.addAttribute("today", dates.today());
+		return "items/history";
+	}
+
+	// Anything that isn't a number is the first page, not an error page.
+	private static int pageNumber(String typed) {
+		try {
+			return Integer.parseInt(typed);
+		}
+		catch (NumberFormatException e) {
+			return 1;
+		}
+	}
+
 	@PostMapping("/{id}/delete")
 	String delete(@AuthenticationPrincipal AppUserDetails me, @PathVariable Long id, RedirectAttributes redirect) {
 		try {

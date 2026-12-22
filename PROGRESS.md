@@ -1,5 +1,15 @@
 # Progress log
 
+## 2026-12-22: Milestone 3ai, an item's loan history
+
+Why: the *Loans* page lists the last 20 closed loans of everything together, without dates. Nothing answered "who had the drill, and did it come back on time?", which is what the kept loans of 3ah are for.
+
+Design: `GET /items/{id}/history`, `LoanService.historyOf`. The item is looked up by id and owner, so someone else's id is the same 404 as a missing one. Two loan queries per page whatever its size: a count, and the loans with their borrowers in a left fetch join. The page number is clamped before the query, so 0, -1, 9999 or text show the nearest page. Newest first by `decided_at`, then id, so the order is stable between pages. Late is counted in days in the server's time zone (`Loan.daysLate`), as for "overdue". Plan: `docs/plans/2026-12-22-loan-history.md`.
+
+Also: a long name without spaces made the *Loans* history wider than a phone screen; it wraps now.
+
+Verified: `ItemHistoryTests` (13), and `historyOf` in `PostgresMigrationTest`. The packaged jar with 45 loans of one item and a scripted Edge: English light and Czech dark at 1440 and 375 px, paging, links from both pages, a 59-character name without spaces; no overflow, no console errors.
+
 ## 2026-12-22: Milestone 3ah, returned loans outlive the borrower's account
 
 Why: next step 4. When a borrower deleted their account, the loans they had returned vanished from the owner's history (on delete cascade), so an owner lost the record of their own things.

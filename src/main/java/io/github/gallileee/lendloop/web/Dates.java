@@ -33,6 +33,11 @@ public class Dates {
 		return LocalDate.now(clock.withZone(ZoneId.systemDefault()));
 	}
 
+	// The day a moment falls on in the server's time zone.
+	public LocalDate day(Instant instant) {
+		return LocalDate.ofInstant(instant, ZoneId.systemDefault());
+	}
+
 	public String format(LocalDate date) {
 		return format(date, Locale.ENGLISH);
 	}

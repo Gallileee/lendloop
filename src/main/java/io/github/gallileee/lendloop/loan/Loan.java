@@ -14,6 +14,7 @@ import jakarta.persistence.JoinColumn;
 import jakarta.persistence.ManyToOne;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.time.temporal.ChronoUnit;
 import java.util.Optional;
 
 // One request to borrow one item, and what became of it. The status only changes through
@@ -163,6 +164,12 @@ public class Loan {
 
 	public boolean isOverdueOn(LocalDate today) {
 		return status == LoanStatus.ACTIVE && dueDate.isBefore(today);
+	}
+
+	// How many days after the due date it came back, if that was on the given day; 0 means on time.
+	// The due day itself is on time.
+	public long daysLate(LocalDate returnedOn) {
+		return Math.max(0, ChronoUnit.DAYS.between(dueDate, returnedOn));
 	}
 
 	// Which email the borrower should get today, if any:
