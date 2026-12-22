@@ -6,6 +6,7 @@ import io.github.gallileee.lendloop.web.Messages;
 import java.time.LocalDate;
 import java.util.function.Supplier;
 import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.dao.OptimisticLockingFailureException;
 import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.stereotype.Controller;
@@ -107,6 +108,10 @@ public class LoanController {
 		}
 		catch (LoanRuleException e) {
 			redirect.addFlashAttribute("error", messages.text(e));
+		}
+		// The loan was deleted between reading and changing it, with the account of the other person.
+		catch (OptimisticLockingFailureException e) {
+			redirect.addFlashAttribute("error", messages.text("loan.rule.gone"));
 		}
 		catch (DataIntegrityViolationException e) {
 			if (raceCode == null) {

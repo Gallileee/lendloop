@@ -12,11 +12,17 @@ import io.github.gallileee.lendloop.item.Item;
 import io.github.gallileee.lendloop.loan.DeletedBorrowerMigrationTest;
 import io.github.gallileee.lendloop.loan.Loan;
 import io.github.gallileee.lendloop.loan.LoanRepository;
+import io.github.gallileee.lendloop.loan.LoanRuleException;
 import io.github.gallileee.lendloop.loan.LoanService;
 import io.github.gallileee.lendloop.loan.LoanStatus;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.List;
+import java.util.concurrent.Callable;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
 import org.springframework.dao.DataIntegrityViolationException;
 import io.github.gallileee.lendloop.item.ItemForm;
 import io.github.gallileee.lendloop.security.AccountDeletionService;
@@ -245,6 +251,73 @@ class PostgresMigrationTest {
 		assertThat(loanService.historyOf(ladder.getId(), owner.getId(), 1).loans()).extracting(Loan::getId)
 			.containsExactly(returned.getId());
 		assertThat(groupService.isMember(group.getId(), owner.getId())).isTrue();
+	}
+
+	// Runs `first` in a transaction and `second` in another one meanwhile; `first` commits once
+	// `second` waits for one of its locks (or has finished without waiting).
+	private <T> T whileUncommitted(Runnable first, Callable<T> second) throws Exception {
+		ExecutorService thread = Executors.newSingleThreadExecutor();
+		try {
+			Future<T> result = transactions.execute(status -> {
+				first.run();
+				Future<T> running = thread.submit(second);
+				Instant giveUp = Instant.now().plusSeconds(20);
+				while (!running.isDone() && Instant.now().isBefore(giveUp) && jdbc.queryForObject(
+						"select count(*) from pg_stat_activity where wait_event_type = 'Lock'", Integer.class) == 0) {
+					Thread.onSpinWait();
+				}
+				return running;
+			});
+			return result.get(20, TimeUnit.SECONDS);
+		}
+		finally {
+			thread.shutdownNow();
+		}
+	}
+
+	// An open request from `borrower` for a thing of `owner`; both are new.
+	private Loan openRequest(String name) {
+		AppUser owner = users.save(new AppUser("pg-" + name + "-owner@example.com", "Owner", "{noop}irrelevant"));
+		AppUser borrower = users.save(new AppUser("pg-" + name + "@example.com", "Borrower", "{noop}secret"));
+		GroupForm groupForm = new GroupForm();
+		groupForm.setName(name);
+		groupService.join(groupService.create(owner.getId(), groupForm).getInviteToken(), borrower.getId());
+		ItemForm itemForm = new ItemForm();
+		itemForm.setName("Hammer");
+		itemForm.setCategory(Category.TOOL);
+		loanService.request(itemService.create(owner.getId(), itemForm).getId(), borrower.getId(), null);
+		return loanService.overview(owner.getId()).incomingRequests().get(0);
+	}
+
+	// The owner must not be told "lent" for a loan that is about to vanish.
+	@Test
+	void anAccountCantBeDeletedWhileItsRequestIsBeingApprovedOnPostgres() throws Exception {
+		Loan loan = openRequest("approve-first");
+		Long borrowerId = loan.getBorrower().getId();
+
+		AccountDeletionService.Result result = whileUncommitted(
+				() -> loanService.approve(loan.getId(), ownerOf(loan), LocalDate.now().plusDays(7)),
+				() -> accountDeletion.delete(borrowerId, "secret", "192.0.2.1"));
+
+		assertThat(result).isEqualTo(AccountDeletionService.Result.BLOCKED);
+		assertThat(loans.findById(loan.getId()).orElseThrow().getStatus()).isEqualTo(LoanStatus.ACTIVE);
+	}
+
+	@Test
+	void aRequestCantBeApprovedWhileItsAccountIsBeingDeletedOnPostgres() {
+		Loan loan = openRequest("delete-first");
+
+		assertThatThrownBy(() -> whileUncommitted(
+				() -> accountDeletion.delete(loan.getBorrower().getId(), "secret", "192.0.2.1"),
+				() -> loanService.approve(loan.getId(), ownerOf(loan), LocalDate.now().plusDays(7))))
+			.hasCauseInstanceOf(LoanRuleException.class)
+			.hasMessageContaining("loan.rule.gone");
+		assertThat(loans.existsById(loan.getId())).isFalse();
+	}
+
+	private Long ownerOf(Loan loan) {
+		return jdbc.queryForObject("select i.owner_id from item i join loan l on l.item_id = i.id where l.id = ?",
+				Long.class, loan.getId());
 	}
 
 	// V21 on loans that already exist, in a schema of its own: the app's was migrated while empty.

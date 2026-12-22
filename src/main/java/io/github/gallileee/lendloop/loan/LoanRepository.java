@@ -22,6 +22,10 @@ public interface LoanRepository extends JpaRepository<Loan, Long> {
 			where l.id = :id""")
 	Optional<Loan> findWithParties(Long id);
 
+	// Empty for someone else's item and for a loan to someone outside the app.
+	@Query("select l.borrower.id from Loan l where l.id = :id and l.item.owner.id = :ownerId")
+	Optional<Long> findBorrowerId(Long id, Long ownerId);
+
 	// Loans of things I own, in the given statuses.
 	@Query("""
 			select l from Loan l join fetch l.item i left join fetch l.borrower b

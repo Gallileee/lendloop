@@ -129,6 +129,13 @@ public class LoanService {
 
 	@Transactional
 	public Loan approve(Long loanId, Long ownerId, LocalDate dueDate) {
+		// If the borrower is deleting their account right now, this waits until that is done. The
+		// other way round, the deletion waits for this and then finds a loan that isn't back yet.
+		loans.findBorrowerId(loanId, ownerId).ifPresent(borrowerId -> {
+			if (users.findAndLock(borrowerId).isEmpty()) {
+				throw new LoanRuleException("loan.rule.gone");
+			}
+		});
 		Loan loan = asOwner(loanId, ownerId);
 		requireValidDueDate(dueDate);
 		if (loans.existsByItemIdAndStatus(loan.getItem().getId(), LoanStatus.ACTIVE)) {

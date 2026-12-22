@@ -1,9 +1,11 @@
 package io.github.gallileee.lendloop.user;
 
+import jakarta.persistence.LockModeType;
 import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 
@@ -12,6 +14,13 @@ public interface AppUserRepository extends JpaRepository<AppUser, Long> {
 	Optional<AppUser> findByEmail(String email);
 
 	boolean existsByEmail(String email);
+
+	// Locks the account's row until the transaction ends. Deleting an account and approving its
+	// borrow request both start with this, so one waits for the other and then sees its result.
+	// It must stay the first lock each of them takes, or they could wait for each other.
+	@Lock(LockModeType.PESSIMISTIC_WRITE)
+	@Query("select u from AppUser u where u.id = :id")
+	Optional<AppUser> findAndLock(Long id);
 
 	// Checked on every logged-in request, so only the one number is loaded.
 	@Query("select u.sessionVersion from AppUser u where u.id = :id")

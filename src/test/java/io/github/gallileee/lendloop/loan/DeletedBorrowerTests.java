@@ -3,6 +3,7 @@ package io.github.gallileee.lendloop.loan;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.not;
+import static org.hamcrest.Matchers.nullValue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doThrow;
@@ -12,6 +13,7 @@ import static org.springframework.security.test.web.servlet.request.SecurityMock
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.flash;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.redirectedUrl;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -36,6 +38,10 @@ import java.time.ZoneId;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -47,7 +53,9 @@ import org.springframework.mail.MailSendException;
 import org.springframework.mail.javamail.JavaMailSender;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.test.web.servlet.request.RequestPostProcessor;
+import org.springframework.transaction.support.TransactionTemplate;
 
 // Zuzana borrowed Alex's drill, gave it back and deleted her account: Alex keeps the loan, and
 // nothing in it says it was Zuzana.
@@ -82,6 +90,9 @@ class DeletedBorrowerTests extends WebTest {
 
 	@Autowired
 	AccountDeletionService accountDeletion;
+
+	@Autowired
+	TransactionTemplate transactions;
 
 	AppUser alex;
 	AppUser zuzana;
@@ -268,6 +279,44 @@ class DeletedBorrowerTests extends WebTest {
 			.allSatisfy(line -> assertThat(line).contains("MailSendException, SendFailedException")
 				.doesNotContain("user " + zuzana.getId()));
 		assertThat(log.getAll()).doesNotContain("zuzana", "example.com");
+	}
+
+	// The owner answers in the moment the borrower's account is being deleted: a plain message, not
+	// an error page or "Lent". The same for the borrower pressing Delete twice.
+	@Test
+	void answeringWhileTheAccountIsBeingDeletedSaysTheRequestIsGone() throws Exception {
+		for (String action : List.of("approve", "decline")) {
+			if (!users.existsById(zuzana.getId())) {
+				zuzana = users.save(new AppUser("zuzana@example.com", "Zuzana", passwordEncoder.encode(PASSWORD)));
+				groupService.join(flat.getInviteToken(), zuzana.getId());
+			}
+			Loan request = loanService.request(drill.getId(), zuzana.getId(), null);
+			ExecutorService thread = Executors.newSingleThreadExecutor();
+			try {
+				Future<ResultActions> answer = transactions.execute(status -> {
+					accountDeletion.delete(zuzana.getId(), PASSWORD, "192.0.2.1");
+					Future<ResultActions> running = thread.submit(() -> mvc.perform(
+							post("/loans/{id}/" + action, request.getId()).with(as(alex)).with(csrf())
+								.param("dueDate", LocalDate.now().plusDays(7).toString())));
+					Instant giveUp = Instant.now().plusSeconds(10);
+					while (!running.isDone() && Instant.now().isBefore(giveUp) && jdbc.queryForObject(
+							"select count(*) from information_schema.sessions where blocker_id is not null",
+							Integer.class) == 0) {
+						Thread.onSpinWait();
+					}
+					return running;
+				});
+				answer.get(10, TimeUnit.SECONDS)
+					.andExpect(redirectedUrl("/loans"))
+					.andExpect(flash().attribute("error", containsString("This request no longer exists.")))
+					.andExpect(flash().attribute("message", nullValue()));
+			}
+			finally {
+				thread.shutdownNow();
+			}
+		}
+		assertThat(accountDeletion.delete(zuzana.getId(), PASSWORD, "192.0.2.1"))
+			.isEqualTo(AccountDeletionService.Result.DELETED);
 	}
 
 	// What happens while the mail server is busy with the first email whose recipient this is.

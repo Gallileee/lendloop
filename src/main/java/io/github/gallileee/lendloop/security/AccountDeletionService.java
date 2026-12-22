@@ -76,7 +76,13 @@ public class AccountDeletionService {
 	// here, in the same transaction as the delete, since the page was shown.
 	@Transactional
 	public Result delete(Long userId, String currentPassword, String ip) {
-		AppUser user = users.findById(userId).orElseThrow(() -> new IllegalStateException("No user " + userId));
+		// Locked first, so a request of theirs can't be approved between the check for blockers and
+		// the delete (LoanService.approve).
+		AppUser user = users.findAndLock(userId).orElse(null);
+		if (user == null) {
+			// Pressed twice: this one waited until the other was done.
+			return Result.DELETED;
+		}
 		if (loginThrottle.blockedFor(user.getEmail(), ip).isPresent()) {
 			return Result.TOO_MANY_ATTEMPTS;
 		}

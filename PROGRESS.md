@@ -31,9 +31,12 @@ Design: V21 adds `loan.borrower_deleted` and loosens `ck_loan_one_borrower`; the
 Found on the way:
 - Log lines about failed emails had the loan's id next to the recipient's user id, and mail errors repeat the address. They would still have said who a kept loan belonged to; now they say "the borrower" and only the kind of error (`Mailer.reason`).
 - `POST /loans/{id}/cancel` on a loan without a user (someone outside the app) was a 500; now it's a 404.
+- Approving a request in the same moment its borrower deleted their account could say "Lent" for a loan that was already gone, or end in a 500. Both now lock the borrower's `app_user` row first (`AppUserRepository.findAndLock`), and a loan that vanishes under a decline or a withdrawal gives a message instead of an error page.
 - Not fixed: on a freshly migrated H2 database, saving a loan fails after about 30 minutes (Hikari's `max-lifetime`), because H2 evaluates `status in (...)` checks with the connection that created them. Reproduced with `max-lifetime=30000`. Local runs only; a restart helps.
 
-Verified: `DeletedBorrowerTests` (8), `DeletedBorrowerMigrationTest` on H2 and the same check in `PostgresMigrationTest` on PostgreSQL 17 (Docker). The packaged jar with a scripted Edge at 1440 and 375 px: borrow, return, delete the account, and the owner's Loans page says "to a deleted account"; no overflow, no console errors.
+An independent test of the pull request found four more things, all fixed with a failing test first: a reminder run already under way still emailed someone who had left and wrote into the anonymous row, exact times stayed in it, masking addresses in the log missed quoted ones, and the approval race above.
+
+Verified: `DeletedBorrowerTests` (13), `DeletedBorrowerMigrationTest` on H2 and the same check in `PostgresMigrationTest` on PostgreSQL 17 (Docker). The packaged jar with a scripted Edge at 1440 and 375 px: borrow, return, delete the account, and the owner's Loans page says "to a deleted account"; no overflow, no console errors.
 
 ## 2026-12-22: Milestone 3ag, telling people about a deleted account's requests
 
