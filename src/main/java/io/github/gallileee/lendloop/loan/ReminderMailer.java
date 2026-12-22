@@ -140,6 +140,10 @@ class ReminderMailer {
 				return mail(to, EmailList.REQUESTS, messages.in(lang, "mail.lapsedOwner.subject", borrower, item),
 						messages.in(lang, "mail.lapsedOwner.body", borrower, item));
 			}
+			if (kind == RequestEvent.Kind.DELETED_TO_OWNER) {
+				return mail(to, EmailList.REQUESTS, messages.in(lang, "mail.lapsedOwner.subject", borrower, item),
+						messages.in(lang, "mail.deletedOwner.body", borrower, item));
+			}
 			if (kind == RequestEvent.Kind.WITHDRAWN) {
 				return mail(to, EmailList.REQUESTS, messages.in(lang, "mail.withdrawn.subject", borrower, item),
 						messages.in(lang, "mail.withdrawn.body", borrower, item));
@@ -156,6 +160,10 @@ class ReminderMailer {
 			return mail(to, EmailList.REQUESTS, messages.in(lang, "mail.lapsedBorrower.subject", owner, item),
 					messages.in(lang, "mail.lapsedBorrower.body", owner, item));
 		}
+		if (kind == RequestEvent.Kind.DELETED_TO_BORROWER) {
+			return mail(to, EmailList.REQUESTS, messages.in(lang, "mail.lapsedBorrower.subject", owner, item),
+					messages.in(lang, "mail.deletedBorrower.body", owner, item));
+		}
 		if (kind == RequestEvent.Kind.APPROVED) {
 			String due = dates.format(loan.getDueDate(), lang);
 			return mail(to, EmailList.REQUESTS, messages.in(lang, "mail.approved.subject", owner, item),
@@ -165,7 +173,9 @@ class ReminderMailer {
 				messages.in(lang, "mail.declined.body", owner, item));
 	}
 
-	// Several requests one leave, removal or deletion closed, for the same person: one line each
+	// Several requests one leave, removal or deletion closed, for the same person. After a deleted
+	// account they are all with the one person who left, and the email says that instead of "you no
+	// longer share a group", without suggesting to ask them directly. One line each
 	// (they can be the owner on some and the borrower on others, after a group is deleted), then
 	// the advice for each role that appears. A single closed request uses writeRequestEmail.
 	Email writeLapseDigest(AppUser to, List<RequestEmails.Lapse> lapses) {
@@ -173,18 +183,24 @@ class ReminderMailer {
 		StringBuilder lines = new StringBuilder();
 		boolean asOwner = false;
 		boolean asBorrower = false;
+		String leftLendloop = null;
 		for (RequestEmails.Lapse lapse : lapses) {
 			Loan loan = lapse.loan();
 			String item = singleLine(loan.getItem().getName());
-			if (lapse.kind() == RequestEvent.Kind.LAPSED_TO_OWNER) {
+			boolean toOwner = lapse.kind().toOwner();
+			String other = singleLine(
+					toOwner ? loan.getBorrowerDisplayName() : loan.getItem().getOwner().getDisplayName());
+			if (toOwner) {
 				asOwner = true;
-				lines.append(messages.in(lang, "mail.lapsedDigest.ownerLine", singleLine(loan.getBorrowerDisplayName()),
-						item));
+				lines.append(messages.in(lang, "mail.lapsedDigest.ownerLine", other, item));
 			}
 			else {
 				asBorrower = true;
-				lines.append(messages.in(lang, "mail.lapsedDigest.borrowerLine",
-						singleLine(loan.getItem().getOwner().getDisplayName()), item));
+				lines.append(messages.in(lang, "mail.lapsedDigest.borrowerLine", other, item));
+			}
+			if (lapse.kind() == RequestEvent.Kind.DELETED_TO_OWNER
+					|| lapse.kind() == RequestEvent.Kind.DELETED_TO_BORROWER) {
+				leftLendloop = other;
 			}
 			lines.append('\n');
 		}
@@ -193,10 +209,13 @@ class ReminderMailer {
 			advice.add(messages.in(lang, "mail.lapsedDigest.ownerAdvice"));
 		}
 		if (asBorrower) {
-			advice.add(messages.in(lang, "mail.lapsedDigest.borrowerAdvice"));
+			advice.add(messages.in(lang, leftLendloop == null ? "mail.lapsedDigest.borrowerAdvice"
+					: "mail.deletedDigest.borrowerAdvice"));
 		}
-		String body = messages.in(lang, "mail.lapsedDigest.intro", lines.toString().stripTrailing()) + "\n\n"
-				+ String.join(" ", advice);
+		String list = lines.toString().stripTrailing();
+		String intro = leftLendloop == null ? messages.in(lang, "mail.lapsedDigest.intro", list)
+				: messages.in(lang, "mail.deletedDigest.intro", list, leftLendloop);
+		String body = intro + "\n\n" + String.join(" ", advice);
 		return mail(to, EmailList.REQUESTS, messages.in(lang, "mail.lapsedDigest.subject", lapses.size()), body);
 	}
 

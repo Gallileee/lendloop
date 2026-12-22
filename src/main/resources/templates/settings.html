@@ -188,6 +188,10 @@
           Deletes your account, your things with their loan history, and your requests, and takes you out
           of your groups. Groups where you're the only member are deleted too. This can't be undone.
         </p>
+        <p class="muted" th:text="#{settings.delete.requests}">
+          If you have open borrow requests, or someone has asked for your things, we may email them that
+          you're no longer on Lendloop. The email has your name and the item, nothing else about you.
+        </p>
         <label><th:block th:text="#{settings.password.current}">Current password</th:block>
           <input type="password" th:field="*{currentPassword}" id="delete-current-password"
                  autocomplete="current-password" required

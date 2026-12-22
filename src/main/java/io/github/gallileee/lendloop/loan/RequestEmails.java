@@ -11,6 +11,7 @@ import java.util.Map;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.mail.MailException;
+import org.springframework.scheduling.annotation.Async;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
@@ -29,7 +30,8 @@ import org.springframework.transaction.event.TransactionalEventListener;
 // sends an email, and a mail server that is down never undoes the request: the failure is only
 // logged, and the change is still on the Loans page. Not retried, like the owner's overdue notice.
 //
-// It runs in the same request thread, so the page waits for the mail server.
+// It runs in the same request thread, so the page waits for the mail server. The exception is
+// sendDeleted, for the requests that went with a deleted account.
 @Component
 class RequestEmails {
 
@@ -77,15 +79,29 @@ class RequestEmails {
 	@TransactionalEventListener
 	@Transactional(propagation = Propagation.REQUIRES_NEW)
 	void sendLapses(RequestsLapsed event) {
+		sendOnePerPerson(event.lapses().stream()
+			.map(lapse -> new Lapse(loans.findWithParties(lapse.loanId()).orElse(null), lapse.kind()))
+			.toList());
+	}
+
+	// The requests that went with a deleted account, by the same rules. The event brings them along,
+	// since there is nothing left to load, so this needs no transaction. In the background: the
+	// person is leaving and must be logged out whether or not the mail server answers.
+	@Async("applicationTaskExecutor")
+	@TransactionalEventListener
+	void sendDeleted(DeletedAccountRequests.Deleted event) {
+		sendOnePerPerson(event.requests());
+	}
+
+	private void sendOnePerPerson(List<Lapse> closed) {
 		// In the order the requests were closed, so the emails and their lines are predictable.
 		Map<Long, List<Lapse>> byRecipient = new LinkedHashMap<>();
 		Map<Long, AppUser> recipients = new HashMap<>();
-		for (RequestEvent lapse : event.lapses()) {
-			Loan loan = loans.findWithParties(lapse.loanId()).orElse(null);
-			AppUser to = recipient(loan, lapse.kind());
+		for (Lapse lapse : closed) {
+			AppUser to = recipient(lapse.loan(), lapse.kind());
 			if (to != null) {
 				recipients.putIfAbsent(to.getId(), to);
-				byRecipient.computeIfAbsent(to.getId(), id -> new ArrayList<>()).add(new Lapse(loan, lapse.kind()));
+				byRecipient.computeIfAbsent(to.getId(), id -> new ArrayList<>()).add(lapse);
 			}
 		}
 		byRecipient.forEach((id, lapses) -> {
@@ -97,13 +113,14 @@ class RequestEmails {
 					mailer.sendLapseDigest(recipients.get(id), lapses);
 				}
 			}
-			catch (MailException e) {
+			// Anything, not only a MailException: the next person's email doesn't depend on this one.
+			catch (RuntimeException e) {
 				log.warn("Could not email user {} about {} closed requests", id, lapses.size(), e);
 			}
 		});
 	}
 
-	// One closed request in a digest, and whether its recipient is the owner or the borrower.
+	// One closed request (its loan is null if it is gone), and whether its recipient is the owner or the borrower.
 	record Lapse(Loan loan, RequestEvent.Kind kind) {
 	}
 
