@@ -155,7 +155,7 @@ Then set the variables from [.env.example](.env.example) and run the app as abov
 
 ## Deploy
 
-The `Dockerfile` builds one container that runs with the `prod` profile. That profile refuses to start without a PostgreSQL database, a mail server (or, with `MAIL_TRANSPORT=http`, a `RESEND_API_KEY`), an `https://` `BASE_URL` and `UNSUBSCRIBE_SECRET`, listing everything that's missing at once; it also makes the session cookie `Secure`, reads the client IP from a private-network proxy's `X-Forwarded-For`, and stops waiting for an unreachable mail server after 10 seconds. CI builds the image on every pull request and runs it against PostgreSQL and Mailpit ([scripts/container-smoke.sh](scripts/container-smoke.sh)).
+The `Dockerfile` builds one container (with an official Maven image pinned by digest, so the build doesn't download Maven) that runs with the `prod` profile. That profile refuses to start without a PostgreSQL database, a mail server (or, with `MAIL_TRANSPORT=http`, a `RESEND_API_KEY`), an `https://` `BASE_URL` and `UNSUBSCRIBE_SECRET`, listing everything that's missing at once; it also makes the session cookie `Secure`, reads the client IP from a private-network proxy's `X-Forwarded-For`, and stops waiting for an unreachable mail server after 10 seconds. CI builds the image on every pull request and runs it against PostgreSQL and Mailpit ([scripts/container-smoke.sh](scripts/container-smoke.sh)).
 
 [docs/DEPLOY.md](docs/DEPLOY.md) walks through a free setup: Render (from [render.yaml](render.yaml)), a Neon database and either an SMTP provider or Resend's HTTP API (`MAIL_TRANSPORT=http`, for when Render's free plan blocks the SMTP ports), including the free plan's limits (the instance sleeps, so a daily job can be skipped).
 

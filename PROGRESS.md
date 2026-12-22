@@ -1,5 +1,17 @@
 # Progress log
 
+## 2026-12-22: Milestone 3aj, the image build no longer downloads Maven
+
+Why: the build stage ran `mvnw`, which downloads Maven from Maven Central every time. On 2026-12-20 that download failed (`wget: Failed to fetch apache-maven-...-bin.tar.gz`) and took the `container` job on `main` down with it, with nothing wrong in the code.
+
+Design: the build stage starts from `maven:3.10.0-eclipse-temurin-17`, pinned by digest: the version the wrapper uses, on the same JDK. `mvnw` stays for local work and the `test` job, and is no longer copied into the build. Dependabot proposes new versions of the image; the wrapper has to be updated with it by hand.
+
+Verified: the image builds locally (Docker) with no Maven download in the log; the `container` job runs the smoke test on it. Before, the *Build the image* step took 25 to 39 s (median 30 s, last 15 successful CI runs); the times after are in the pull request, since they can only be measured there.
+
+Trade-offs and limits:
+- This is about one download less that can fail, not about speed: the Maven image has to be pulled too.
+- The app's dependencies still come from Maven Central on every build. Caching them would need a Docker layer cache in CI.
+
 ## 2026-12-22: Milestone 3ai, an item's loan history
 
 Why: the *Loans* page lists the last 20 closed loans of everything together, without dates. Nothing answered "who had the drill, and did it come back on time?", which is what the kept loans of 3ah are for.
