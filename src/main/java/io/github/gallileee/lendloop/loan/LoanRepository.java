@@ -97,16 +97,17 @@ public interface LoanRepository extends JpaRepository<Loan, Long> {
 	@Query("update Loan l set l.ownerEmailedAt = :at where l.id = :id and l.borrowerDeleted = false")
 	void recordOwnerEmailed(Long id, Instant at);
 
-	// Before an account is deleted: the loans it returned stay in the owners' history with nothing
-	// left about who it was. Everything the history doesn't show goes, not only the link and the
-	// message. What isn't returned keeps its borrower, and so is deleted with the account (on
-	// delete cascade). The database checks the result (V21).
+	@Query("select l from Loan l where l.borrower.id = :borrowerId and l.status = 'RETURNED'")
+	List<Loan> findReturnedBy(Long borrowerId);
+
+	// See LoanService.forgetBorrower. requested_at can't be empty, so it repeats the day of lending.
 	@Modifying(flushAutomatically = true, clearAutomatically = true)
 	@Query("""
 			update Loan l set l.borrower = null, l.borrowerDeleted = true, l.message = null,
-			l.lastReminderOn = null, l.ownerEmailedAt = null
-			where l.borrower.id = :userId and l.status = 'RETURNED'""")
-	void forgetBorrower(Long userId);
+			l.lastReminderOn = null, l.ownerEmailedAt = null,
+			l.requestedAt = :lentOn, l.decidedAt = :lentOn, l.returnedAt = :returnedOn
+			where l.id = :id""")
+	void forgetBorrower(Long id, Instant lentOn, Instant returnedOn);
 
 	// Names of people outside the app this owner has lent to, most recently used first.
 	@Query("""

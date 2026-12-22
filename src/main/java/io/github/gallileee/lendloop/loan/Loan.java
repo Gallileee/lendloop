@@ -44,7 +44,7 @@ public class Loan {
 	private String borrowerName;
 
 	// The borrower deleted their account after returning the item (V21). The loan stays for the
-	// owner with nothing about who it was. Set only by LoanRepository.forgetBorrower.
+	// owner with nothing about who it was. Set only by LoanService.forgetBorrower.
 	@Column(name = "borrower_deleted", nullable = false, insertable = false, updatable = false)
 	private boolean borrowerDeleted;
 

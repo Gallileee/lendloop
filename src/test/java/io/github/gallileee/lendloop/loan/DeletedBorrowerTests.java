@@ -30,6 +30,8 @@ import jakarta.mail.Session;
 import jakarta.mail.internet.MimeMessage;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.time.LocalDateTime;
+import java.time.ZoneId;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CopyOnWriteArrayList;
@@ -159,6 +161,30 @@ class DeletedBorrowerTests extends WebTest {
 			.containsExactlyInAnyOrder("id", "item_id", "status", "due_date", "requested_at", "decided_at",
 					"returned_at", "borrower_deleted");
 		assertThat(row).containsEntry("borrower_deleted", true).containsEntry("status", "RETURNED");
+	}
+
+	// A time to the microsecond could be matched with an email or a server log. The history shows
+	// days, so days are what stays, and the day of asking goes: it isn't shown at all.
+	@Test
+	void onlyTheDaysTheHistoryShowsAreKept() throws Exception {
+		Loan loan = new Loan(drill, zuzana, null, dayTime("2026-03-01T08:15:30.123456"));
+		loan.approve(LocalDate.of(2026, 3, 10), dayTime("2026-03-02T23:59:59.654321"));
+		loan.markReturned(dayTime("2026-03-11T00:00:01.987654"));
+		loans.save(loan);
+
+		zuzanaDeletesHerAccount();
+
+		Loan kept = loans.findById(loan.getId()).orElseThrow();
+		assertThat(kept.getDecidedAt()).isEqualTo(dayTime("2026-03-02T00:00:00"));
+		assertThat(kept.getReturnedAt()).isEqualTo(dayTime("2026-03-11T00:00:00"));
+		assertThat(kept.getRequestedAt()).as("no trace of the day of asking").isEqualTo(kept.getDecidedAt());
+		mvc.perform(get("/items/{id}/history", drill.getId()).with(as(alex)))
+			.andExpect(content().string(containsString("2 Mar 2026 – 11 Mar 2026")))
+			.andExpect(content().string(containsString("Returned 1 day late")));
+	}
+
+	private static Instant dayTime(String local) {
+		return LocalDateTime.parse(local).atZone(ZoneId.systemDefault()).toInstant();
 	}
 
 	@Test

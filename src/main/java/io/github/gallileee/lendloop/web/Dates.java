@@ -38,6 +38,11 @@ public class Dates {
 		return LocalDate.ofInstant(instant, ZoneId.systemDefault());
 	}
 
+	// A moment with nothing left of it but its day.
+	public Instant startOfDay(Instant instant) {
+		return day(instant).atStartOfDay(ZoneId.systemDefault()).toInstant();
+	}
+
 	public String format(LocalDate date) {
 		return format(date, Locale.ENGLISH);
 	}

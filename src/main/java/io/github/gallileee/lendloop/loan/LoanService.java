@@ -20,6 +20,7 @@ import java.util.stream.Collectors;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 // Who may do what with a loan. The Loan entity checks which status changes are possible;
@@ -188,6 +189,20 @@ public class LoanService {
 		loan.cancel(clock.instant());
 		events.publishEvent(new RequestEvent(loan.getId(), RequestEvent.Kind.WITHDRAWN));
 		return loan;
+	}
+
+	// Before an account is deleted, in the same transaction: the loans it returned stay in the owners'
+	// history with nothing left about who it was. Only what the history shows is kept: the item, the
+	// due date, and the days it was lent and returned. The exact times go too, because they could be
+	// matched with an email or a server log. What isn't returned keeps its borrower, and so is
+	// deleted with the account (on delete cascade). The database checks that no user, name or message
+	// is left (V21).
+	@Transactional(propagation = Propagation.MANDATORY)
+	public void forgetBorrower(Long borrowerId) {
+		for (Loan loan : loans.findReturnedBy(borrowerId)) {
+			loans.forgetBorrower(loan.getId(), dates.startOfDay(loan.getDecidedAt()),
+					dates.startOfDay(loan.getReturnedAt()));
+		}
 	}
 
 	@Transactional(readOnly = true)

@@ -50,7 +50,7 @@ public interface AppUserRepository extends JpaRepository<AppUser, Long> {
 
 	// The user deleting their own account (AccountDeletionService checks the rules first). Their
 	// items, loans, memberships and tokens go with it (on delete cascade), except the loans
-	// LoanRepository.forgetBorrower has just unlinked.
+	// LoanService.forgetBorrower has just unlinked.
 	@Modifying(flushAutomatically = true, clearAutomatically = true)
 	@Query("delete from AppUser u where u.id = :id")
 	int deleteAccount(Long id);
