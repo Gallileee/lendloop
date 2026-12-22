@@ -161,6 +161,10 @@ class ItemHistoryTests extends WebTest {
 		loans.save(Loan.toOutsider(tent, "Granny", dates.today(), Instant.now()));
 
 		assertThat(page("")).contains("Nobody has borrowed this yet").doesNotContain("Sam", "Granny");
+
+		// Next to a loan too: the list and its count leave them out separately.
+		loans.save(Loan.toOutsider(drill, "Uncle Bob", dates.today(), Instant.now()));
+		assertThat(page("")).contains("Uncle Bob").doesNotContain("Sam", "Granny");
 	}
 
 	@Test
