@@ -26,6 +26,7 @@ import io.github.gallileee.lendloop.security.AccountDeletionService;
 import io.github.gallileee.lendloop.security.AppUserDetails;
 import io.github.gallileee.lendloop.user.AppUser;
 import io.github.gallileee.lendloop.user.AppUserRepository;
+import jakarta.mail.SendFailedException;
 import jakarta.mail.Session;
 import jakarta.mail.internet.MimeMessage;
 import java.time.Instant;
@@ -255,15 +256,18 @@ class DeletedBorrowerTests extends WebTest {
 	// would say who a kept loan belonged to.
 	@Test
 	void failedEmailsDontLogWhoTheLoanIsWith(CapturedOutput log) {
-		doThrow(new MailSendException("550 no mailbox <zuzana@example.com>")).when(mailSender)
+		// A quoted address, as RFC 5321 allows, and one in the cause.
+		doThrow(new MailSendException("422 bad address \"zuzana novak\"@example.com",
+				new SendFailedException("550 no mailbox <zuzana@example.com>"))).when(mailSender)
 			.send(any(MimeMessage.class));
 
 		Loan loan = borrow();
 		reminders.sendReminders(LocalDate.now().plusDays(6));
 
 		assertThat(log.getAll().lines().filter(line -> line.contains("loan " + loan.getId()))).hasSize(2)
-			.allSatisfy(line -> assertThat(line).contains("550 no mailbox").doesNotContain("user " + zuzana.getId()));
-		assertThat(log.getAll()).doesNotContain("zuzana@example.com");
+			.allSatisfy(line -> assertThat(line).contains("MailSendException, SendFailedException")
+				.doesNotContain("user " + zuzana.getId()));
+		assertThat(log.getAll()).doesNotContain("zuzana", "example.com");
 	}
 
 	// What happens while the mail server is busy with the first email whose recipient this is.

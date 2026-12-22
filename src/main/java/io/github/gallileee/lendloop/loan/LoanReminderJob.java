@@ -62,7 +62,7 @@ class LoanReminderJob {
 					}
 					catch (MailException ex) {
 						log.warn("Could not send the owner the {} reminder for loan {}: {}", kind, loan.getId(),
-								Mailer.reasonWithoutAddresses(ex));
+								Mailer.reason(ex));
 						continue;
 					}
 				}
@@ -75,7 +75,7 @@ class LoanReminderJob {
 					sent++;
 				}
 				catch (MailException ex) {
-					log.warn("Could not send the {} reminder for loan {}: {}", kind, loan.getId(), Mailer.reasonWithoutAddresses(ex));
+					log.warn("Could not send the {} reminder for loan {}: {}", kind, loan.getId(), Mailer.reason(ex));
 					continue;
 				}
 			}
@@ -91,7 +91,7 @@ class LoanReminderJob {
 					sent++;
 				}
 				catch (MailException ex) {
-					log.warn("Could not tell the owner that loan {} is overdue: {}", loan.getId(), Mailer.reasonWithoutAddresses(ex));
+					log.warn("Could not tell the owner that loan {} is overdue: {}", loan.getId(), Mailer.reason(ex));
 				}
 			}
 			// Recorded even if nobody wanted an email, so the owner notice stays a one-off.

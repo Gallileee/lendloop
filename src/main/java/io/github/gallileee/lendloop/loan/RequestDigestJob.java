@@ -1,5 +1,6 @@
 package io.github.gallileee.lendloop.loan;
 
+import io.github.gallileee.lendloop.mail.Mailer;
 import io.github.gallileee.lendloop.user.AppUser;
 import io.github.gallileee.lendloop.user.EmailList;
 import java.time.Clock;
@@ -66,8 +67,8 @@ class RequestDigestJob {
 				}
 			}
 			catch (MailException e) {
-				log.warn("Could not email user {} the {} new request(s); trying again next run", owner.getId(),
-						requests.size(), e);
+				log.warn("Could not email user {} the {} new request(s); trying again next run: {}", owner.getId(),
+						requests.size(), Mailer.reason(e));
 				continue;
 			}
 			sent++;

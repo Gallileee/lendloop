@@ -71,7 +71,7 @@ class RequestEmails {
 		catch (MailException e) {
 			// No user id and no address next to the loan's id: the line may outlive the borrower's account.
 			log.warn("Could not email the {} about loan {} ({}): {}", kind.toOwner() ? "owner" : "borrower",
-					loan.getId(), kind, Mailer.reasonWithoutAddresses(e));
+					loan.getId(), kind, Mailer.reason(e));
 			return;
 		}
 		if (kind == RequestEvent.Kind.REQUESTED) {
@@ -124,7 +124,10 @@ class RequestEmails {
 					mailer.sendLapseDigest(recipients.get(id), lapses);
 				}
 			}
-			// Anything, not only a MailException: the next person's email doesn't depend on this one.
+			catch (MailException e) {
+				log.warn("Could not email user {} about {} closed requests: {}", id, lapses.size(), Mailer.reason(e));
+			}
+			// Anything else too: the next person's email doesn't depend on this one.
 			catch (RuntimeException e) {
 				log.warn("Could not email user {} about {} closed requests", id, lapses.size(), e);
 			}
