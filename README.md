@@ -119,6 +119,23 @@ People keep asking online for an app that tracks what they own, what they want a
 | Migrations | Flyway | The schema is versioned in `src/main/resources/db/migration`, and Hibernate only validates it |
 | Tests | JUnit 5, Spring MockMvc, Spring Security Test, Testcontainers | HTTP-level tests of the real app, plus one test on real PostgreSQL |
 
+## Try it in a minute
+
+The `demo` profile starts the app with three made-up flatmates, their things and a few months of loans (requested, lent out, overdue, returned, declined and so on), dated from today. Nothing to set up and no account to create: the login page has a button for each person. Everything is kept in memory, so a restart puts it back.
+
+```bash
+./mvnw spring-boot:run -Dspring-boot.run.profiles=demo          # Windows: mvnw.cmd
+```
+
+Open http://localhost:8080 and choose *Log in as Anna*. The same from the jar or with Docker:
+
+```bash
+./mvnw -DskipTests package && java -jar target/lendloop-0.0.1-SNAPSHOT.jar --spring.profiles.active=demo
+docker build -t lendloop . && docker run --rm -p 127.0.0.1:8080:8080 -e SPRING_PROFILES_ACTIVE=demo lendloop
+```
+
+The password of the demo accounts is public (`demo-only-password`), so they exist only in this profile, and the app refuses to start it together with `prod` or on any database that isn't in memory. Screenshots: [the login page](docs/screenshots/demo-login-1440.png), [Anna's loans](docs/screenshots/demo-loans-1440.png).
+
 ## Run locally
 
 Requirements: JDK 17 or newer. Maven isn't needed; the wrapper downloads it.
@@ -220,6 +237,7 @@ The HTTP tests extend `WebTest`. It deliberately has **no test transaction**: ea
 - `LapseEmailTests`: who is emailed when a request lapses over HTTP with a mocked `JavaMailSender`: the owner when the borrower leaves, only the borrower when the owner removes them, both people when a third member removes one of them, only the others when the owner deletes the group, nobody when the owner never got the request email or the borrower turned these off, nobody when the two still share another group, Czech texts, and a mail server that is down doesn't undo the leave; the digest: several requests make one email per person (as owner, as borrower, or both after a delete, with the advice for each role), an owner emailed about only one of two requests gets the single-request email, someone who turned these off doesn't stop the others' email, Czech plurals for 2 and 5, and a mail failure for one person doesn't stop the next.
 - `GroupManagementTests`: rename (with validation), removing a member (they lose access, the old invite link stops working, an agreed loan carries on), handing over (roles swap, the old owner can then leave), deleting only with the exact name typed (things are kept, the link dies), and 403 for members / 404 for outsiders on every owner action.
 - `GroupTests`: creating groups, joining by link (including after logging in), expired, unknown and replaced links, owner-only invite management, outsiders getting 404, what the group page lists, and leaving.
+- `DemoDataTests`, `DemoCheckTest`, `DemoOffTests`: the demo has a loan in every status with dates that follow today, and each login on the login page works; the app refuses to start with `demo` and `prod` together (either order, with every production setting given) or with the demo on a database that isn't in memory; a normal start has no users and no demo logins, and no demo component is loaded without the profile.
 - `LendloopApplicationTests`: the app starts, migrations apply and the entities match the schema.
 - `PostgresMigrationTest`: the same on real PostgreSQL through Testcontainers, plus the group (including the filtered and accent-free search), loan, reminder, password-reset, email-confirmation and unconfirmed-account queries and the loan constraints. It is **skipped without Docker** and always runs in CI ([GitHub Actions](.github/workflows/ci.yml)).
 
@@ -237,6 +255,7 @@ src/main/java/io/github/gallileee/lendloop/
   group/      groups, membership, invite tokens, join flow
   loan/       loans: state machine (Loan), rules (LoanService), pages, reminder job and emails
   calendar/   the calendar link: iCalendar file of due dates (CalendarService, ICalendar)
+  demo/       the demo profile: made-up data, logins on the login page, the startup check
   web/        home redirect, login page, top bar data, date formatting, page language
 src/main/resources/
   db/migration/   Flyway SQL migrations

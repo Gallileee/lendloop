@@ -82,6 +82,16 @@ a { color: var(--accent); }
 .card > :last-child { margin-bottom: 0; }
 
 .form { display: grid; gap: 16px; margin: 16px 0; }
+
+/* The demo profile's logins, on the login page only. */
+.demo ul { list-style: none; margin: 16px 0; padding: 0; display: grid; gap: 8px; }
+/* The email goes under the button when they don't both fit on a line (phones). */
+.demo li { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; }
+.demo form { flex: 1 0 190px; margin: 0; }
+.demo .button { width: 100%; padding: 0 8px; }
+.demo li .hint { flex: 0 0 165px; }
+.demo code { white-space: nowrap; }
+
 .form label { display: grid; gap: 4px; font-weight: 600; }
 .form label .hint, .form label .muted { font-weight: 400; }
 .lookup-field { display: grid; gap: 4px; }

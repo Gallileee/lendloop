@@ -1,1 +1,3 @@
-org.springframework.context.ApplicationListener=io.github.gallileee.lendloop.ProductionCheck
+org.springframework.context.ApplicationListener=\
+  io.github.gallileee.lendloop.demo.DemoCheck,\
+  io.github.gallileee.lendloop.ProductionCheck
