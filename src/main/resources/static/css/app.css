@@ -82,6 +82,14 @@ a { color: var(--accent); }
 .card > :last-child { margin-bottom: 0; }
 
 .form { display: grid; gap: 16px; margin: 16px 0; }
+
+/* The demo profile's logins, on the login page only. */
+.demo ul { list-style: none; margin: 16px 0; padding: 0; display: grid; gap: 8px; }
+.demo li { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: center; gap: 12px; }
+.demo form { margin: 0; }
+.demo .button { width: 100%; }
+.demo .hint { overflow-wrap: anywhere; }
+
 .form label { display: grid; gap: 4px; font-weight: 600; }
 .form label .hint, .form label .muted { font-weight: 400; }
 .lookup-field { display: grid; gap: 4px; }

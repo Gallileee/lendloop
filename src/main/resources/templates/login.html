@@ -20,6 +20,22 @@
       <a th:href="@{/forgot-password}" th:text="#{login.blocked.link}">reset your password</a>.
     </p>
 
+    <section th:if="${demo}" class="card demo" aria-labelledby="demo-title">
+      <h2 id="demo-title" th:text="#{login.demo.title}">Try the demo</h2>
+      <p th:text="#{login.demo.lead}">Made-up people and things. Restarting the app puts everything back.</p>
+      <ul>
+        <li th:each="person : ${demo.people}">
+          <form th:action="@{/login}" method="post">
+            <input type="hidden" name="email" th:value="${person.email}">
+            <input type="hidden" name="password" th:value="${demo.password}">
+            <button type="submit" class="button button-secondary" th:text="#{login.demo.as(${person.name})}">Log in as Anna</button>
+          </form>
+          <span class="hint" th:text="${person.email}">anna@lendloop.example</span>
+        </li>
+      </ul>
+      <p class="hint"><th:block th:text="#{login.demo.password}">Password for all of them:</th:block> <code th:text="${demo.password}">demo-only-password</code></p>
+    </section>
+
     <form th:action="@{/login}" method="post" class="card form">
       <label><th:block th:text="#{login.email}">Email</th:block>
         <input type="email" name="email" autocomplete="username" required autofocus>
