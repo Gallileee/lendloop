@@ -1,5 +1,13 @@
 # Progress log
 
+## 2026-12-24: Milestone 3al, a demo to try without signing up
+
+The `demo` profile (package `demo`) fills an in-memory H2 database with three flatmates, a group, twelve items and a loan in every status, dated from today, and puts a login button for each person on the login page. Plan and decisions: `docs/plans/2026-12-24-demo-profile.md`.
+
+The accounts have a public password, so `DemoCheck` stops the start when `demo` meets `prod` or a database that isn't in memory. It runs before `ProductionCheck`; otherwise both profiles together would ask for a mail server instead of naming the demo.
+
+Verified: @@VERIFIED@@
+
 ## 2026-12-24: Milestone 3ak, due dates in your calendar, Java 25, and the H2 bug from 3ah
 
 **H2.** On a freshly migrated H2 database, no loan could be saved after about 30 minutes. H2 turns `status in (...)` in a check into a set that compares values with the connection that created the check (`ConditionInConstantSet`), and Hikari closes that connection after `max-lifetime`. V22 writes the two checks as `status = any (array[...])`, which keeps no connection. PostgreSQL stores both spellings the same way. V3, V6 and V19 stay as they are, since applied migrations can't change. New checks shouldn't use `in (...)`.

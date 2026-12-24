@@ -3,7 +3,9 @@
 #   1. started without settings, it exits with the list of what's missing;
 #   2. with PostgreSQL and a mail server it serves pages, a sign-up reaches the mail server and
 #      the session cookie is Secure;
-#   3. behind a private-network proxy, the client IP comes from X-Forwarded-For (login limits).
+#   3. the demo refuses to start with prod, a real deployment has none of its accounts, and on its
+#      own it serves its logins;
+#   4. behind a private-network proxy, the client IP comes from X-Forwarded-For (login limits).
 # Usage: bash scripts/container-smoke.sh <image>
 set -euo pipefail
 
@@ -14,7 +16,7 @@ email=smoke@example.com
 
 cleanup() {
 	docker logs lendloop-app > app.log 2>&1 || true
-	docker rm -f lendloop-app lendloop-db lendloop-mail > /dev/null 2>&1 || true
+	docker rm -f lendloop-app lendloop-demo lendloop-db lendloop-mail > /dev/null 2>&1 || true
 	docker network rm "$net" > /dev/null 2>&1 || true
 }
 trap cleanup EXIT
@@ -70,7 +72,25 @@ done
 grep -q "$email" <<< "$inbox" || { echo "$inbox"; fail "no confirmation email in Mailpit"; }
 echo "ok: pages served, Secure cookie, sign-up stored in PostgreSQL and its email sent"
 
-echo "== 3. client IP from X-Forwarded-For"
+echo "== 3. the demo stays out of production"
+users=$(docker exec lendloop-db psql -U lendloop -d lendloop -tAc "select string_agg(email, ',') from app_user")
+[ "$users" = "$email" ] || fail "expected only the signed-up user in the database, found: $users"
+page=$(curl -fsS "$app/login")
+if grep -q "demo-only-password" <<< "$page"; then fail "the prod login page shows the demo logins"; fi
+if timeout 120 docker run --rm -e SPRING_PROFILES_ACTIVE=demo,prod "$image" > both.log 2>&1; then
+	fail "the container started with demo and prod together"
+fi
+grep -q "demo profile" both.log || { cat both.log; fail "the startup error doesn't name the demo profile"; }
+docker run -d --name lendloop-demo -p 127.0.0.1:8081:8080 -e SPRING_PROFILES_ACTIVE=demo "$image" > /dev/null
+page=""
+for _ in $(seq 1 60); do
+	page=$(curl -fsS http://127.0.0.1:8081/login 2>/dev/null) && break
+	sleep 2
+done
+grep -q "anna@lendloop.example" <<< "$page" || fail "the demo's login page doesn't show its logins"
+echo "ok: only the signed-up user under prod, demo+prod refused, the demo runs on its own"
+
+echo "== 4. client IP from X-Forwarded-For"
 # Requests reach the container from Docker's gateway (172.16.0.0/12, a private network), like a
 # host's proxy. Six wrong passwords for one address trip the per-address limit (5), and the
 # refusal is logged with the client IP.

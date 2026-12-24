@@ -85,10 +85,11 @@ a { color: var(--accent); }
 
 /* The demo profile's logins, on the login page only. */
 .demo ul { list-style: none; margin: 16px 0; padding: 0; display: grid; gap: 8px; }
-.demo li { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: center; gap: 12px; }
+/* The email goes under the button when they don't both fit on a line (phones). */
+.demo li { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); align-items: center; gap: 4px 12px; }
 .demo form { margin: 0; }
-.demo .button { width: 100%; }
-.demo .hint { overflow-wrap: anywhere; }
+.demo .button { width: 100%; padding: 0 8px; }
+.demo code { white-space: nowrap; }
 
 .form label { display: grid; gap: 4px; font-weight: 600; }
 .form label .hint, .form label .muted { font-weight: 400; }

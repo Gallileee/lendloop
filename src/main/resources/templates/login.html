@@ -38,7 +38,7 @@
 
     <form th:action="@{/login}" method="post" class="card form">
       <label><th:block th:text="#{login.email}">Email</th:block>
-        <input type="email" name="email" autocomplete="username" required autofocus>
+        <input type="email" name="email" autocomplete="username" required th:autofocus="${demo == null}">
       </label>
       <label><th:block th:text="#{login.password}">Password</th:block>
         <input type="password" name="password" autocomplete="current-password" required>
