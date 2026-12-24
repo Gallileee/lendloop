@@ -16,6 +16,8 @@ import io.github.gallileee.lendloop.loan.ReturnWatchRepository;
 import io.github.gallileee.lendloop.user.AppUser;
 import io.github.gallileee.lendloop.user.AppUserRepository;
 import io.github.gallileee.lendloop.web.Dates;
+import io.github.gallileee.lendloop.wanted.WantedItem;
+import io.github.gallileee.lendloop.wanted.WantedItemRepository;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneId;
@@ -55,18 +57,21 @@ class DemoData implements ApplicationRunner {
 	private final ItemRepository items;
 	private final LoanRepository loans;
 	private final ReturnWatchRepository watches;
+	private final WantedItemRepository wanted;
 	private final InviteTokens tokens;
 	private final PasswordEncoder passwordEncoder;
 	private final Dates dates;
 
 	DemoData(AppUserRepository users, AppGroupRepository groups, GroupMemberRepository members, ItemRepository items,
-			LoanRepository loans, ReturnWatchRepository watches, InviteTokens tokens, PasswordEncoder passwordEncoder, Dates dates) {
+			LoanRepository loans, ReturnWatchRepository watches, WantedItemRepository wanted,
+			InviteTokens tokens, PasswordEncoder passwordEncoder, Dates dates) {
 		this.users = users;
 		this.groups = groups;
 		this.members = members;
 		this.items = items;
 		this.loans = loans;
 		this.watches = watches;
+		this.wanted = wanted;
 		this.tokens = tokens;
 		this.passwordEncoder = passwordEncoder;
 		this.dates = dates;
@@ -127,6 +132,10 @@ class DemoData implements ApplicationRunner {
 		watches.save(new ReturnWatch(tent, martin, daysAgo(2)));
 		watches.save(new ReturnWatch(dune, petra, daysAgo(3)));
 		watches.save(new ReturnWatch(programmer, anna, daysAgo(1)));
+
+		// Nobody has listed one, so Anna and Petra can answer "I have one".
+		wanted.save(new WantedItem(flat, martin, "Camping stove", "For a weekend by the lake. Gas or spirit, either is fine.",
+				today().plusDays(12), daysAgo(1)));
 	}
 
 	private AppUser user(Person person) {

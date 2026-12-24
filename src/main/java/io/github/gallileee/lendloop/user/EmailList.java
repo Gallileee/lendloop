@@ -8,7 +8,7 @@ public enum EmailList {
 	// (AppUser.notifyLentOverdue).
 	LENT,
 	// Someone asks to borrow something of mine or to keep it longer; my own request is answered;
-	// something I'm waiting for is back
+	// something I'm waiting for is back; someone has what I asked a group for
 	// (AppUser.notifyRequests).
 	REQUESTS;
 

@@ -29,6 +29,8 @@
       </form>
     </section>
 
+    <section th:replace="~{wanted/fragments :: board}"></section>
+
     <section>
       <h2 class="section-title" id="things"><th:block th:text="#{group.things}">Things you can borrow</th:block>
         <span class="count" th:text="${page.filter.active} ? #{group.things.filtered(${#lists.size(page.items)}, ${page.lendableCount})}
@@ -73,7 +75,7 @@
       <p th:if="${!page.similar and !page.filter.text.isEmpty() and #lists.size(page.items) > 1}" class="hint muted"
          th:text="#{group.search.bestFirst}">Closest matches first.</p>
       <ul th:unless="${#lists.isEmpty(page.items)}" class="item-list">
-        <li th:each="item : ${page.items}" class="card item">
+        <li th:each="item : ${page.items}" class="card item" th:id="|item-${item.id}|">
           <div class="item-main">
             <img th:replace="~{fragments :: cover(${item})}">
             <div class="item-text">
