@@ -11,6 +11,8 @@ import io.github.gallileee.lendloop.item.Item;
 import io.github.gallileee.lendloop.item.ItemRepository;
 import io.github.gallileee.lendloop.loan.Loan;
 import io.github.gallileee.lendloop.loan.LoanRepository;
+import io.github.gallileee.lendloop.loan.ReturnWatch;
+import io.github.gallileee.lendloop.loan.ReturnWatchRepository;
 import io.github.gallileee.lendloop.user.AppUser;
 import io.github.gallileee.lendloop.user.AppUserRepository;
 import io.github.gallileee.lendloop.web.Dates;
@@ -52,17 +54,19 @@ class DemoData implements ApplicationRunner {
 	private final GroupMemberRepository members;
 	private final ItemRepository items;
 	private final LoanRepository loans;
+	private final ReturnWatchRepository watches;
 	private final InviteTokens tokens;
 	private final PasswordEncoder passwordEncoder;
 	private final Dates dates;
 
 	DemoData(AppUserRepository users, AppGroupRepository groups, GroupMemberRepository members, ItemRepository items,
-			LoanRepository loans, InviteTokens tokens, PasswordEncoder passwordEncoder, Dates dates) {
+			LoanRepository loans, ReturnWatchRepository watches, InviteTokens tokens, PasswordEncoder passwordEncoder, Dates dates) {
 		this.users = users;
 		this.groups = groups;
 		this.members = members;
 		this.items = items;
 		this.loans = loans;
+		this.watches = watches;
 		this.tokens = tokens;
 		this.passwordEncoder = passwordEncoder;
 		this.dates = dates;
@@ -100,19 +104,29 @@ class DemoData implements ApplicationRunner {
 		Loan waffleRequest = request(waffles, martin, "Sunday breakfast?", 66);
 		waffleRequest.lapse(daysAgo(62));
 		request(sleepingBag, anna, "For a weekend in the mountains.", 45).decline(daysAgo(44));
-		returned(drill, martin, null, 40, -26, 23);
+		Loan drillAgain = lent(drill, martin, null, 40, -30);
+		drillAgain.askForExtension(today().minusDays(23), "The kitchen shelf is taking longer.");
+		drillAgain.acceptExtension();
+		drillAgain.markReturned(daysAgo(23));
 		request(camera, martin, "For a photo walk.", 30).cancel(daysAgo(29));
 
 		// Lent out now: overdue, due tomorrow, and with time left.
 		lent(dune, martin, "I've finally seen the film.", 26, -5);
 		lent(projector, anna, "Movie night.", 6, 1);
 		lent(programmer, petra, null, 10, 4);
-		lent(tent, petra, "Camping by the lake.", 5, 9);
+		// Waiting for Anna's answer.
+		lent(tent, petra, "Camping by the lake.", 5, 9)
+			.askForExtension(today().plusDays(16), "They promise sun a week later. Could we keep it until then?");
 		loans.save(Loan.toOutsider(catan, "Grandma", today().plusDays(20), daysAgo(8)));
 
 		// Waiting for an answer.
 		request(grill, martin, "For dinner on Saturday, back on Sunday.", 1);
 		request(sewingMachine, anna, "I need to shorten some curtains.", 1);
+
+		// Told when it's back. Martin's own overdue loan of Dune is what Petra waits for.
+		watches.save(new ReturnWatch(tent, martin, daysAgo(2)));
+		watches.save(new ReturnWatch(dune, petra, daysAgo(3)));
+		watches.save(new ReturnWatch(programmer, anna, daysAgo(1)));
 	}
 
 	private AppUser user(Person person) {
