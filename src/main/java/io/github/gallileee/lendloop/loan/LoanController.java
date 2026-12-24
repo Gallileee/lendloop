@@ -25,18 +25,22 @@ import org.springframework.web.servlet.mvc.support.RedirectAttributes;
 public class LoanController {
 
 	private final LoanService loanService;
+	private final ReturnWatches watches;
 	private final Dates dates;
 	private final Messages messages;
 
-	public LoanController(LoanService loanService, Dates dates, Messages messages) {
+	public LoanController(LoanService loanService, ReturnWatches watches, Dates dates, Messages messages) {
 		this.loanService = loanService;
+		this.watches = watches;
 		this.dates = dates;
 		this.messages = messages;
 	}
 
 	@GetMapping
 	String overview(@AuthenticationPrincipal AppUserDetails me, Model model) {
-		model.addAttribute("overview", loanService.overview(me.id()));
+		LoanService.Overview overview = loanService.overview(me.id());
+		model.addAttribute("overview", overview);
+		model.addAttribute("extensionRanges", loanService.extensionRanges(overview.borrowed()));
 		model.addAttribute("today", dates.today());
 		model.addAttribute("dueDates", loanService.dueDateRange());
 		return "loans/list";
@@ -46,8 +50,7 @@ public class LoanController {
 	String request(@AuthenticationPrincipal AppUserDetails me, @RequestParam Long itemId,
 			@RequestParam(required = false) String message, @RequestParam(required = false) Long groupId,
 			RedirectAttributes redirect) {
-		String back = groupId == null ? "redirect:/loans" : "redirect:/groups/" + groupId;
-		return run(redirect, back, "loan.rule.alreadyAsked", () -> {
+		return run(redirect, backTo(groupId), "loan.rule.alreadyAsked", () -> {
 			Loan loan = loanService.request(itemId, me.id(), message);
 			return messages.text("loan.flash.asked", loan.getItem().getOwner().getDisplayName(), loan.getItem().getName());
 		});
@@ -93,6 +96,72 @@ public class LoanController {
 			Loan loan = loanService.markReturned(id, me.id());
 			return messages.text("loan.flash.returned", loan.getItem().getName());
 		});
+	}
+
+	// The borrower asks for more time; the owner answers.
+	@PostMapping("/{id}/extension")
+	String askForExtension(@AuthenticationPrincipal AppUserDetails me, @PathVariable Long id,
+			@RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate dueDate,
+			@RequestParam(required = false) String message, RedirectAttributes redirect) {
+		return run(redirect, "redirect:/loans", null, () -> {
+			Loan loan = loanService.askForExtension(id, me.id(), dueDate, message);
+			return messages.text("loan.flash.extensionAsked", loan.getItem().getOwner().getDisplayName(),
+					loan.getItem().getName(), dates.local(loan.getExtensionDueDate()));
+		});
+	}
+
+	@PostMapping("/{id}/extension/withdraw")
+	String withdrawExtension(@AuthenticationPrincipal AppUserDetails me, @PathVariable Long id,
+			RedirectAttributes redirect) {
+		return run(redirect, "redirect:/loans", null, () -> {
+			Loan loan = loanService.withdrawExtension(id, me.id());
+			return messages.text("loan.flash.extensionWithdrawn", loan.getItem().getName(),
+					dates.local(loan.getDueDate()));
+		});
+	}
+
+	// dueDate is the proposed date the owner saw, not one they choose.
+	@PostMapping("/{id}/extension/accept")
+	String acceptExtension(@AuthenticationPrincipal AppUserDetails me, @PathVariable Long id,
+			@RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate dueDate,
+			RedirectAttributes redirect) {
+		return run(redirect, "redirect:/loans", null, () -> {
+			Loan loan = loanService.acceptExtension(id, me.id(), dueDate);
+			return messages.text("loan.flash.extensionAccepted", loan.getBorrower().getDisplayName(),
+					loan.getItem().getName(), dates.local(loan.getDueDate()));
+		});
+	}
+
+	@PostMapping("/{id}/extension/decline")
+	String declineExtension(@AuthenticationPrincipal AppUserDetails me, @PathVariable Long id,
+			@RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate dueDate,
+			RedirectAttributes redirect) {
+		return run(redirect, "redirect:/loans", null, () -> {
+			Loan loan = loanService.declineExtension(id, me.id(), dueDate);
+			return messages.text("loan.flash.extensionDeclined", loan.getItem().getName(),
+					dates.local(loan.getDueDate()));
+		});
+	}
+
+	// "Tell me when it's back", from a group's page.
+	@PostMapping("/watch")
+	String watch(@AuthenticationPrincipal AppUserDetails me, @RequestParam Long itemId,
+			@RequestParam(required = false) Long groupId, RedirectAttributes redirect) {
+		return run(redirect, backTo(groupId), "loan.rule.noSuchItem",
+				() -> messages.text("watch.flash.added", watches.watch(itemId, me.id()).getName()));
+	}
+
+	@PostMapping("/watch/stop")
+	String stopWatching(@AuthenticationPrincipal AppUserDetails me, @RequestParam Long itemId,
+			@RequestParam(required = false) Long groupId, RedirectAttributes redirect) {
+		return run(redirect, backTo(groupId), null, () -> {
+			watches.stop(itemId, me.id());
+			return messages.text("watch.flash.stopped");
+		});
+	}
+
+	private static String backTo(Long groupId) {
+		return groupId == null ? "redirect:/loans" : "redirect:/groups/" + groupId;
 	}
 
 	private String lent(Loan loan) {

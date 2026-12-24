@@ -1,5 +1,6 @@
 package io.github.gallileee.lendloop.loan;
 
+import io.github.gallileee.lendloop.item.Item;
 import io.github.gallileee.lendloop.mail.Mailer;
 import io.github.gallileee.lendloop.user.AppUser;
 import io.github.gallileee.lendloop.user.EmailList;
@@ -24,6 +25,7 @@ class ReminderMailer {
 	private final Messages messages;
 	private final UnsubscribeLinks unsubscribeLinks;
 	private final String loansUrl;
+	private final String groupsUrl;
 	private final String settingsUrl;
 
 	ReminderMailer(Mailer mailer, Dates dates, Messages messages, UnsubscribeLinks unsubscribeLinks,
@@ -34,6 +36,7 @@ class ReminderMailer {
 		this.unsubscribeLinks = unsubscribeLinks;
 		String base = baseUrl.replaceAll("/+$", "");
 		this.loansUrl = base + "/loans";
+		this.groupsUrl = base + "/groups";
 		this.settingsUrl = base + "/settings";
 	}
 
@@ -64,6 +67,10 @@ class ReminderMailer {
 
 	void sendLapseDigest(AppUser to, List<RequestEmails.Lapse> lapses) throws MailException {
 		deliver(writeLapseDigest(to, lapses));
+	}
+
+	void sendItemBack(AppUser to, Item item) throws MailException {
+		deliver(writeItemBack(to, item));
 	}
 
 	private void deliver(Email mail) {
@@ -144,6 +151,14 @@ class ReminderMailer {
 				return mail(to, EmailList.REQUESTS, messages.in(lang, "mail.lapsedOwner.subject", borrower, item),
 						messages.in(lang, "mail.deletedOwner.body", borrower, item));
 			}
+			if (kind == RequestEvent.Kind.EXTENSION_ASKED) {
+				String note = loan.getExtensionNote() == null ? ""
+						: messages.in(lang, "mail.request.message", singleLine(loan.getExtensionNote()));
+				return mail(to, EmailList.REQUESTS, messages.in(lang, "mail.extensionAsked.subject", borrower, item),
+						messages.in(lang, "mail.extensionAsked.body", borrower, item,
+								dates.format(loan.getExtensionDueDate(), lang), dates.format(loan.getDueDate(), lang),
+								note));
+			}
 			if (kind == RequestEvent.Kind.WITHDRAWN) {
 				return mail(to, EmailList.REQUESTS, messages.in(lang, "mail.withdrawn.subject", borrower, item),
 						messages.in(lang, "mail.withdrawn.body", borrower, item));
@@ -163,6 +178,12 @@ class ReminderMailer {
 		if (kind == RequestEvent.Kind.DELETED_TO_BORROWER) {
 			return mail(to, EmailList.REQUESTS, messages.in(lang, "mail.lapsedBorrower.subject", owner, item),
 					messages.in(lang, "mail.deletedBorrower.body", owner, item));
+		}
+		if (kind == RequestEvent.Kind.EXTENSION_ACCEPTED || kind == RequestEvent.Kind.EXTENSION_DECLINED) {
+			String text = kind == RequestEvent.Kind.EXTENSION_ACCEPTED ? "mail.extensionAccepted" : "mail.extensionDeclined";
+			String due = dates.format(loan.getDueDate(), lang);
+			return mail(to, EmailList.REQUESTS, messages.in(lang, text + ".subject", owner, item, due),
+					messages.in(lang, text + ".body", owner, item, due));
 		}
 		if (kind == RequestEvent.Kind.APPROVED) {
 			String due = dates.format(loan.getDueDate(), lang);
@@ -233,6 +254,15 @@ class ReminderMailer {
 		}
 		return mail(to, EmailList.REQUESTS, messages.in(lang, "mail.requestDigest.subject", requests.size()),
 				messages.in(lang, "mail.requestDigest.intro", String.join("\n", lines)));
+	}
+
+	// For someone who asked to be told. Not who had it: they may share no group with that person.
+	Email writeItemBack(AppUser to, Item item) {
+		Locale lang = to.getLocale();
+		String name = singleLine(item.getName());
+		String owner = singleLine(item.getOwner().getDisplayName());
+		return mail(to, EmailList.REQUESTS, messages.in(lang, "mail.itemBack.subject", name),
+				messages.in(lang, "mail.itemBack.body", name, owner, groupsUrl));
 	}
 
 	// Every email ends with a one-click link that turns off this kind of email, and a link to

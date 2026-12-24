@@ -7,7 +7,8 @@ public enum EmailList {
 	// Overdue notices about things I lent out, and reminders for loans to people outside the app
 	// (AppUser.notifyLentOverdue).
 	LENT,
-	// Someone asks to borrow something of mine; my own request is approved or declined
+	// Someone asks to borrow something of mine or to keep it longer; my own request is answered;
+	// something I'm waiting for is back
 	// (AppUser.notifyRequests).
 	REQUESTS;
 

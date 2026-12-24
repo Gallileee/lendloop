@@ -307,6 +307,7 @@ a.status { text-decoration: none; }
 .loan .item-main + .loan-actions { margin-top: 12px; }
 .loan-actions { display: flex; gap: 8px; align-items: flex-end; flex-shrink: 0; flex-wrap: wrap; margin: 0; }
 .loan-actions form { margin: 0; }
+.loan-actions .ask-form { margin-top: 8px; }
 .approve-form { display: flex; gap: 8px; align-items: flex-end; }
 .approve-form label { display: grid; gap: 4px; font-size: 0.875rem; font-weight: 600; }
 .approve-form input { width: auto; padding: 8px 10px; }
@@ -341,11 +342,13 @@ a.status { text-decoration: none; }
   background: var(--surface);
 }
 .item-actions .status { align-self: center; }
+/* A status next to a button: centred on the button, not on the whole card. */
+.item-actions:has(.status + form) { align-self: flex-start; }
 
 @media (max-width: 560px) {
   .filter { grid-template-columns: minmax(0, 1fr); }
   .topbar { flex-wrap: wrap; row-gap: 8px; }
-  .item-actions .ask, .ask summary { width: 100%; }
+  .item-actions .ask, .loan-actions .ask, .ask summary { width: 100%; }
   .ask-form { width: 100%; }
   .loan-actions, .approve-form { width: 100%; }
   .approve-form { flex-wrap: wrap; }

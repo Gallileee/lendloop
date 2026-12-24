@@ -53,6 +53,17 @@ class DemoDataTests {
 	}
 
 	@Test
+	void someoneAskedForMoreTimeAndSomeoneIsWaitingForAThingThatIsOut() {
+		assertThat(count("extension_status = 'OPEN' and extension_due_date > due_date")).isEqualTo(1);
+		assertThat(count("status = 'RETURNED' and original_due_date < due_date")).isEqualTo(1);
+		assertThat(jdbc.queryForObject("select count(*) from return_watch", Long.class)).isEqualTo(3);
+		assertThat(jdbc.queryForObject("""
+				select count(*) from return_watch w join loan l on l.item_id = w.item_id and l.status = 'ACTIVE'
+				join item i on i.id = w.item_id where l.borrower_id <> w.user_id and i.owner_id <> w.user_id""",
+				Long.class)).isEqualTo(3);
+	}
+
+	@Test
 	void theHistoryIsInOrderAndNotInTheFuture() {
 		assertThat(count("requested_at > current_timestamp or decided_at > current_timestamp "
 				+ "or returned_at > current_timestamp"))
