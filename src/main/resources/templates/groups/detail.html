@@ -169,27 +169,7 @@
       <button type="submit" class="button button-danger" th:text="#{group.leave}">Leave group</button>
     </form>
   </main>
-  <script>
-    document.querySelectorAll("form[data-confirm]").forEach((form) =>
-      form.addEventListener("submit", (e) => {
-        if (!confirm(form.dataset.confirm)) e.preventDefault()
-      })
-    )
-    // Copies the invite link; if the clipboard isn't available, selects it for a manual copy.
-    document.querySelectorAll("[data-copy]").forEach((button) =>
-      button.addEventListener("click", async () => {
-        const input = document.getElementById(button.dataset.copy)
-        const label = button.textContent
-        try {
-          await navigator.clipboard.writeText(input.value)
-          button.textContent = button.dataset.copied
-          setTimeout(() => (button.textContent = label), 2000)
-        } catch {
-          input.select()
-        }
-      })
-    )
-  </script>
+  <script th:replace="~{fragments :: confirm-and-copy}"></script>
   <footer th:replace="~{fragments :: footer}"></footer>
 </body>
 </html>

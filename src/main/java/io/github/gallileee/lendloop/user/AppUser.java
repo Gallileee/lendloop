@@ -69,6 +69,11 @@ public class AppUser {
 	@Column(name = "deletion_warned_at")
 	private Instant deletionWarnedAt;
 
+	// See V23__calendar_link.sql. Read-only here, because saving other settings at the same moment
+	// would bring a replaced link back; written with AppUserRepository.setCalendarToken.
+	@Column(name = "calendar_token", length = 43, insertable = false, updatable = false)
+	private String calendarToken;
+
 	protected AppUser() {
 		// for JPA
 	}

@@ -52,11 +52,13 @@ public class AccountSecurityService {
 		return new PasswordChange(Result.CHANGED, user);
 	}
 
-	// E.g. after logging in on a shared computer and forgetting to log out there.
+	// E.g. after logging in on a shared computer and forgetting to log out there. Whoever used it may
+	// have copied the calendar link, which works without a session, so it is turned off too.
 	@Transactional
 	public AppUser endOtherSessions(Long userId) {
 		AppUser user = load(userId);
 		user.endAllSessions();
+		users.setCalendarToken(userId, null);
 		return user;
 	}
 

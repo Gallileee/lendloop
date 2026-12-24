@@ -4,13 +4,15 @@
 # Maven comes with the image, not from mvnw: that downloaded it on every build, and a failed
 # download failed the build. The same version as .mvn/wrapper/maven-wrapper.properties; the digest
 # keeps the tag from changing under us. Dependabot proposes updates (update the wrapper with it).
-FROM maven:3.10.0-eclipse-temurin-17@sha256:7d92f4b97ceca94699c70dfe41e186115de1a9e34dd50413ab3f96ce32bc60ec AS build
+#
+# Both stages use the same Java LTS release, 25. The code itself is compiled for Java 17 (pom.xml).
+FROM maven:3.10.2-eclipse-temurin-25@sha256:25a72c8162e96dc6ed3a4e73abc5487bdf23860a57a0b5917f63ba6b8ff8eea2 AS build
 WORKDIR /src
 COPY pom.xml ./
 COPY src src
 RUN mvn -B -q -DskipTests package && cp target/lendloop-*.jar /src/app.jar
 
-FROM eclipse-temurin:17-jre
+FROM eclipse-temurin:25-jre@sha256:daac5882d913911e9e6a8636545b89fa774963a97a2f18f57825d288246ff15a
 RUN useradd --system --uid 10001 --no-create-home app
 WORKDIR /app
 COPY --from=build /src/app.jar app.jar

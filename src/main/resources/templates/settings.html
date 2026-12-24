@@ -67,6 +67,42 @@
     </form>
 
     <section>
+      <h2 class="section-title" id="calendar" th:text="#{settings.calendar.title}">Due dates in your calendar</h2>
+      <p th:if="${calendar == 'MADE'}" class="notice" role="status" th:text="#{settings.calendar.made}">Your calendar link is ready.</p>
+      <p th:if="${calendar == 'OFF'}" class="notice" role="status" th:text="#{settings.calendar.off}">Calendar link turned off.</p>
+      <div class="card" th:unless="${calendarLink}">
+        <p class="muted" th:text="#{settings.calendar.text}">
+          Get a link that shows what you've borrowed and lent out in Google Calendar, Outlook or Apple Calendar.
+        </p>
+        <form th:action="@{/settings/calendar}" method="post">
+          <button type="submit" class="button button-secondary" th:text="#{settings.calendar.make}">Make a calendar link</button>
+        </form>
+      </div>
+      <div class="card" th:if="${calendarLink}">
+        <p class="muted" id="calendar-how" th:text="#{settings.calendar.how}">
+          In your calendar app, add a calendar from a URL and paste this link.
+        </p>
+        <div class="invite-row">
+          <input type="text" id="calendar-url" th:value="${calendarLink}" readonly aria-describedby="calendar-how calendar-secret"
+                 th:attr="aria-label=#{settings.calendar.label}">
+          <button type="button" class="button" data-copy="calendar-url" th:attr="data-copied=#{group.invite.copied}"
+                  th:text="#{group.invite.copy}">Copy</button>
+        </div>
+        <p class="hint" id="calendar-secret" th:text="#{settings.calendar.secret}">
+          Anyone with this link can see your due dates and the names in them, so keep it to yourself.
+        </p>
+        <div class="link-actions">
+          <form th:action="@{/settings/calendar}" method="post" th:attr="data-confirm=#{settings.calendar.renew.confirm}">
+            <button type="submit" class="link-button" th:text="#{group.invite.renew}">Make a new link</button>
+          </form>
+          <form th:action="@{/settings/calendar/off}" method="post" th:attr="data-confirm=#{settings.calendar.turnOff.confirm}">
+            <button type="submit" class="link-button" th:text="#{settings.calendar.turnOff}">Turn the link off</button>
+          </form>
+        </div>
+      </div>
+    </section>
+
+    <section>
       <h2 class="section-title" id="email" th:text="#{settings.email.title}">Email address</h2>
       <div class="card">
         <p><strong th:text="${#authentication.principal.email()}">alex@example.com</strong>
@@ -208,6 +244,7 @@
       </form>
     </section>
   </main>
+  <script th:replace="~{fragments :: confirm-and-copy}"></script>
   <footer th:replace="~{fragments :: footer}"></footer>
 </body>
 </html>

@@ -31,6 +31,8 @@ public class SecurityConfig {
 				.requestMatchers("/verify-email", "/change-email").permitAll()
 				// Unsubscribe links are signed per user (UnsubscribeLinks) and work without a login.
 				.requestMatchers("/unsubscribe").permitAll()
+				// Calendar apps can't log in: the random token in the link is the key (CalendarService).
+				.requestMatchers("/calendar/*").permitAll()
 				.anyRequest().authenticated())
 			// After login, go back to the page that asked for it (e.g. an invite link), else to /items.
 			.formLogin(form -> form

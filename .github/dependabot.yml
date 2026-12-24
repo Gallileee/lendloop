@@ -1,7 +1,8 @@
 # The actions in .github/workflows are pinned to commit SHAs with the version in a comment
 # (`@<sha>  # v4`). Dependabot reads that comment and opens a PR when a new version comes out,
 # updating the SHA and the comment together, so the pins don't go stale. The same for the Maven
-# image in the Dockerfile, pinned by digest.
+# and Java images in the Dockerfile, pinned by digest. Take only LTS releases of Java there, the same one
+# in both stages.
 version: 2
 
 updates:

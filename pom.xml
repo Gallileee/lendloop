@@ -15,6 +15,7 @@
 	<description>Shared lending library for friend groups</description>
 	<url>https://github.com/Gallileee/lendloop</url>
 	<properties>
+		<!-- The oldest Java the app runs on. The image runs 25, and CI tests both. -->
 		<java.version>17</java.version>
 	</properties>
 	<dependencies>
