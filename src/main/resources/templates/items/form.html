@@ -6,8 +6,11 @@
   <main class="narrow">
     <h1 th:text="${item} ? #{itemForm.edit} : #{itemForm.add}">Add item</h1>
 
+    <th:block th:replace="~{wanted/fragments :: answering}"></th:block>
+
     <!-- Fills the form below from Open Library. A GET form: it only reads, nothing is saved. -->
     <form th:unless="${item}" th:action="@{/items/new}" method="get" class="card form lookup" role="search">
+      <th:block th:replace="~{wanted/fragments :: field}"></th:block>
       <div class="lookup-field">
         <label for="isbn-lookup" th:text="#{itemForm.lookup.label}">Adding a book? Look it up by ISBN</label>
         <div class="lookup-row">
@@ -23,8 +26,9 @@
       <p th:if="${lookupError}" class="alert" role="alert" th:text="#{${lookupError}}">Not found.</p>
     </form>
 
-    <form th:action="${item} ? @{/items/{id}(id=${item.id})} : @{/items}" th:object="${form}"
-          method="post" enctype="multipart/form-data" class="card form" novalidate>
+    <!-- "wanted" is in the address, so UploadLimitFilter still sees it when it refuses the body. -->
+    <form th:action="${item} ? @{/items/{id}(id=${item.id})} : (${question} ? @{/items(wanted=${question.id})} : @{/items})"
+          th:object="${form}" method="post" enctype="multipart/form-data" class="card form" novalidate>
       <label><th:block th:text="#{itemForm.name}">Name</th:block>
         <input type="text" th:field="*{name}" maxlength="100" required autofocus
                th:attr="aria-invalid=${#fields.hasErrors('name')}">
@@ -74,9 +78,10 @@
         <input type="checkbox" th:field="*{available}">
         <th:block th:text="#{itemForm.available}">Friends can ask to borrow it</th:block>
       </label>
+      <span class="field-error" th:if="${#fields.hasErrors('available')}" th:errors="*{available}"></span>
       <div class="form-actions">
         <button type="submit" class="button" th:text="${item} ? #{common.save} : #{itemForm.add}">Add item</button>
-        <a class="button button-secondary" th:href="@{/items}" th:text="#{common.cancel}">Cancel</a>
+        <a class="button button-secondary" th:href="${question} ? @{/groups/{id}(id=${question.groupId})} : @{/items}" th:text="#{common.cancel}">Cancel</a>
       </div>
     </form>
   </main>

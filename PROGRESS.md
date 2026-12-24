@@ -1,5 +1,15 @@
 # Progress log
 
+## 2026-12-24: Milestone 3ao, "Does anyone have…?"
+
+A member can ask a group for a thing nobody has listed, and whoever has one answers by adding it. Plan and decisions, including why asking emails nobody: `docs/plans/2026-12-24-does-anyone-have.md`.
+
+The question's foreign key is to the membership, so leaving, removal, a deleted group and a deleted account need no code, and a question asked while its asker is leaving fails instead of staying behind. Answering locks the question, then saves the item and the answer in one transaction. Asking locks the account's row, for the limit and for double clicks.
+
+Verified: `./mvnw verify` on Java 17, with 3an merged in: 690 tests, 0 failures, 0 skipped (Docker was running, so the overlapping cases ran on PostgreSQL). Eight mutants of the access checks, locks and the email filter all fail a test. The jar in demo mode with a scripted Edge: asking and answering by keyboard at 375 px, a 100-character title and a 300-character note without spaces, a wrong date, and the Czech page at 1440 px in dark mode: no overflow, no console errors, the email in the log.
+
+Not done: answering with an item that is already listed.
+
 ## 2026-12-24: Milestone 3an, photos of items and search on My things
 
 Every item can have a photo, and My things has a search with filters and pages. Plan and decisions: `docs/plans/2026-12-24-item-photos.md`.

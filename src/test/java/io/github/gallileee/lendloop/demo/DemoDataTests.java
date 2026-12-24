@@ -64,6 +64,13 @@ class DemoDataTests {
 	}
 
 	@Test
+	void someoneIsLookingForAThingNobodyHasListed() {
+		assertThat(jdbc.queryForList("select title from wanted_item where needed_until > ?", String.class, dates.today()))
+			.singleElement().satisfies(title -> assertThat(jdbc.queryForObject(
+					"select count(*) from item where name = ?", Long.class, title)).isZero());
+	}
+
+	@Test
 	void theHistoryIsInOrderAndNotInTheFuture() {
 		assertThat(count("requested_at > current_timestamp or decided_at > current_timestamp "
 				+ "or returned_at > current_timestamp"))

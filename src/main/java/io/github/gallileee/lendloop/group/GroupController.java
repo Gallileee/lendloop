@@ -6,6 +6,7 @@ import io.github.gallileee.lendloop.loan.ReturnWatches;
 import io.github.gallileee.lendloop.security.AppUserDetails;
 import io.github.gallileee.lendloop.web.Dates;
 import io.github.gallileee.lendloop.web.Messages;
+import io.github.gallileee.lendloop.wanted.WantedItems;
 import jakarta.validation.Valid;
 import java.util.Set;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
@@ -28,14 +29,16 @@ public class GroupController {
 	private final GroupService groupService;
 	private final LoanService loanService;
 	private final ReturnWatches watches;
+	private final WantedItems wantedItems;
 	private final Messages messages;
 	private final Dates dates;
 
 	public GroupController(GroupService groupService, LoanService loanService, ReturnWatches watches,
-			Messages messages, Dates dates) {
+			WantedItems wantedItems, Messages messages, Dates dates) {
 		this.groupService = groupService;
 		this.loanService = loanService;
 		this.watches = watches;
+		this.wantedItems = wantedItems;
 		this.messages = messages;
 		this.dates = dates;
 	}
@@ -67,6 +70,7 @@ public class GroupController {
 			@RequestParam(required = false) String available, Model model) {
 		GroupService.GroupPage page = groupService.page(id, me.id(), ItemFilter.parse(q, category, available));
 		model.addAttribute("page", page);
+		model.addAttribute("wanted", wantedItems.board(id, me.id()));
 		model.addAttribute("categories", Category.values());
 		// Which items are out, and which I've already asked for, so each gets the right button.
 		model.addAttribute("loans", loanService.stateFor(page.items(), me.id()));

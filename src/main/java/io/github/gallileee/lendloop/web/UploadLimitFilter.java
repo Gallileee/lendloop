@@ -20,6 +20,9 @@ public class UploadLimitFilter extends OncePerRequestFilter {
 	// The addresses the item form posts to: /items (a new one) and /items/{id}.
 	private static final Pattern ITEM_FORM = Pattern.compile("/items(?:/(\\d{1,18}))?");
 
+	// The question a new item answers (ItemController.createAnswer), only as the form itself writes it.
+	private static final Pattern WANTED = Pattern.compile("wanted=\\d{1,18}");
+
 	@Override
 	protected boolean shouldNotFilter(HttpServletRequest request) {
 		String type = request.getContentType();
@@ -53,7 +56,9 @@ public class UploadLimitFilter extends OncePerRequestFilter {
 			response.setStatus(HttpServletResponse.SC_REQUEST_ENTITY_TOO_LARGE);
 			return;
 		}
+		String question = request.getQueryString();
 		String page = form.group(1) == null ? "/items/new" : "/items/" + form.group(1) + "/edit";
-		response.sendRedirect(request.getContextPath() + page + "?photoTooLarge");
+		response.sendRedirect(request.getContextPath() + page + "?photoTooLarge"
+				+ (question != null && WANTED.matcher(question).matches() ? "&" + question : ""));
 	}
 }

@@ -7,6 +7,9 @@ import io.github.gallileee.lendloop.loan.LoanService;
 import io.github.gallileee.lendloop.security.AppUserDetails;
 import io.github.gallileee.lendloop.web.Dates;
 import io.github.gallileee.lendloop.web.Messages;
+import io.github.gallileee.lendloop.wanted.WantedItems;
+import io.github.gallileee.lendloop.wanted.WantedNotFoundException;
+import jakarta.servlet.http.HttpServletResponse;
 import jakarta.validation.Valid;
 import java.util.List;
 import java.util.Optional;
@@ -38,16 +41,18 @@ public class ItemController {
 	private final ItemService itemService;
 	private final LoanService loanService;
 	private final BookLookup bookLookup;
+	private final WantedItems wantedItems;
 	private final PhotoConverter photoConverter;
 	private final Dates dates;
 	private final Messages messages;
 
 	public ItemController(ItemService itemService, LoanService loanService, BookLookup bookLookup,
-			PhotoConverter photoConverter, Dates dates, Messages messages) {
+			PhotoConverter photoConverter, WantedItems wantedItems, Dates dates, Messages messages) {
 		this.itemService = itemService;
 		this.loanService = loanService;
 		this.bookLookup = bookLookup;
 		this.photoConverter = photoConverter;
+		this.wantedItems = wantedItems;
 		this.dates = dates;
 		this.messages = messages;
 	}
@@ -83,12 +88,19 @@ public class ItemController {
 
 	// With ?isbn=… (the "Look it up" box) the form comes back filled in from Open Library.
 	// A GET, because it only reads: nothing is saved until the user submits the form below it.
+	// With ?wanted=… ("I have one" on a group's page) the name is what someone asked for.
 	@GetMapping("/new")
-	String newForm(@RequestParam(required = false) String isbn,
-			@RequestParam(required = false) String photoTooLarge, Model model) {
+	String newForm(@AuthenticationPrincipal AppUserDetails me, @RequestParam(required = false) String isbn,
+			@RequestParam(required = false) Long wanted, @RequestParam(required = false) String photoTooLarge,
+			Model model) {
 		ItemForm form = new ItemForm();
 		model.addAttribute("form", form);
 		model.addAttribute("photoProblem", photoProblem(photoTooLarge));
+		if (wanted != null) {
+			WantedItems.Question question = wantedItems.toAnswer(wanted, me.id());
+			model.addAttribute("question", question);
+			form.setName(question.title());
+		}
 		if (isbn != null && !isbn.isBlank()) {
 			lookUp(isbn.strip(), form, model);
 		}
@@ -123,7 +135,8 @@ public class ItemController {
 		}
 	}
 
-	@PostMapping
+	// Without "wanted" only: with it, the item also answers someone's question.
+	@PostMapping(params = "!wanted")
 	String create(@AuthenticationPrincipal AppUserDetails me, @Valid @ModelAttribute("form") ItemForm form,
 			BindingResult result, RedirectAttributes redirect) {
 		ConvertedPhoto photo = convertPhoto(form, result);
@@ -133,6 +146,40 @@ public class ItemController {
 		Item item = itemService.create(me.id(), form, photo);
 		redirect.addFlashAttribute("message", messages.text("item.flash.added", item.getName()));
 		return "redirect:/items";
+	}
+
+	@PostMapping(params = "wanted")
+	String createAnswer(@AuthenticationPrincipal AppUserDetails me, @RequestParam Long wanted,
+			@Valid @ModelAttribute("form") ItemForm form, BindingResult result, Model model,
+			HttpServletResponse response, RedirectAttributes redirect) {
+		try {
+			model.addAttribute("question", wantedItems.toAnswer(wanted, me.id()));
+			if (!form.isAvailable()) {
+				result.rejectValue("available", "wanted.rule.available");
+			}
+			ConvertedPhoto photo = convertPhoto(form, result);
+			if (result.hasErrors()) {
+				return "items/form";
+			}
+			WantedItems.Answered answered = wantedItems.answer(wanted, me.id(), form.getName(),
+					() -> itemService.create(me.id(), form, photo));
+			String name = answered.item().getName();
+			redirect.addFlashAttribute("message", answered.told()
+					? messages.text("wanted.flash.answered", name, answered.question().askerName())
+					: messages.text("item.flash.added", name));
+			return "redirect:/groups/" + answered.question().groupId();
+		}
+		catch (WantedNotFoundException e) {
+			// Closed while they were typing, or never theirs to answer. Nothing is saved, but what they
+			// typed stays, and sending it again adds an ordinary item.
+			response.setStatus(HttpServletResponse.SC_NOT_FOUND);
+			model.addAttribute("question", null);
+			model.addAttribute("questionGone", true);
+			if (form.hasPhoto()) {
+				result.rejectValue("photo", "validation.photo.chooseAgain");
+			}
+			return "items/form";
+		}
 	}
 
 	// The message for an upload that UploadLimitFilter sent back here, or null.

@@ -1,0 +1,74 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org">
+<body>
+  <!-- "Does anyone have…?" on a group's page. Needs `wanted` (WantedItems.Board) and `page`. -->
+  <section th:fragment="board" class="wanted" id="wanted">
+    <h2 class="section-title"><th:block th:text="#{wanted.title}">Does anyone have…?</th:block>
+      <span th:unless="${wanted.questions.isEmpty()}" class="count" th:text="${wanted.questions.size()}">1</span></h2>
+    <p th:if="${wanted.questions.isEmpty()}" class="muted" th:text="#{wanted.none}">Looking for something nobody has listed? Ask the group.</p>
+    <ul th:unless="${wanted.questions.isEmpty()}" class="item-list">
+      <li th:each="q : ${wanted.questions}" class="card item">
+        <div class="item-text">
+          <h3 class="item-name" th:text="${q.title}">Camping stove</h3>
+          <p class="item-meta">
+            <span class="muted" th:text="${q.mine} ? #{wanted.byYou} : #{wanted.by(${q.askerName})}">Martin is asking</span>
+            <span class="muted" th:text="#{wanted.until(${@dates.local(q.neededUntil)})}">until 3 Jan 2027</span>
+          </p>
+          <p th:if="${q.note}" class="item-description" th:text="${q.note}">For the weekend.</p>
+          <p th:each="o : ${q.offers}" class="wanted-offer">
+            <th:block th:text="${o.mine} ? #{wanted.offer.mine} : #{wanted.offer(${o.ownerName})}">Anna has one:</th:block>
+            <a th:href="@{/groups/{id}(id=${page.group.id})} + '#item-' + ${o.itemId}" th:text="${o.itemName}">Primus stove</a>
+          </p>
+        </div>
+        <div class="item-actions">
+          <a th:if="${!q.mine and !q.answeredByMe}" class="button button-secondary" th:href="@{/items/new(wanted=${q.id})}"
+             th:attr="aria-label=|#{wanted.have}: ${q.title}|" th:text="#{wanted.have}">I have one</a>
+          <th:block th:if="${q.mine}">
+            <form th:action="@{/groups/{g}/wanted/{id}/close(g=${page.group.id},id=${q.id})}" method="post">
+              <input type="hidden" name="found" value="true">
+              <button type="submit" class="button button-secondary" th:attr="aria-label=|#{wanted.found}: ${q.title}|"
+                      th:text="#{wanted.found}">Found it</button>
+            </form>
+            <form th:action="@{/groups/{g}/wanted/{id}/close(g=${page.group.id},id=${q.id})}" method="post">
+              <button type="submit" class="button button-secondary" th:attr="aria-label=|#{wanted.takeBack}: ${q.title}|"
+                      th:text="#{wanted.takeBack}">Take it back</button>
+            </form>
+          </th:block>
+        </div>
+      </li>
+    </ul>
+    <details class="ask" th:open="${wantedError != null}">
+      <summary class="button button-secondary" th:text="#{wanted.ask}">Ask the group</summary>
+      <form th:action="@{/groups/{id}/wanted(id=${page.group.id})}" method="post" class="form ask-form">
+        <p th:if="${wantedError}" class="alert" role="alert" th:text="${wantedError}">Write what you're looking for.</p>
+        <!-- A search that found nothing is usually what they want to ask for. -->
+        <label><th:block th:text="#{wanted.form.title}">What are you looking for?</th:block>
+          <input type="text" name="title" maxlength="100" required autocomplete="off"
+                 th:value="${wantedForm != null ? wantedForm.title : page.filter.text}"
+                 th:placeholder="#{wanted.form.title.placeholder}">
+        </label>
+        <label><th:block th:text="#{wanted.form.note}">Note</th:block>
+          <span class="muted" th:text="#{common.optional}">(optional)</span>
+          <textarea name="note" rows="2" maxlength="300" th:text="${wantedForm?.note}"
+                    th:placeholder="#{wanted.form.note.placeholder}"></textarea>
+        </label>
+        <label><th:block th:text="#{wanted.form.until}">Needed until</th:block>
+          <input type="date" name="neededUntil" required th:min="${wanted.today}" th:max="${wanted.latest}"
+                 th:value="${wantedForm?.neededUntil ?: wanted.suggested}">
+          <span class="hint" th:text="#{wanted.form.until.hint}">The question disappears after this day.</span>
+        </label>
+        <button type="submit" class="button" th:text="#{wanted.ask}">Ask the group</button>
+      </form>
+    </details>
+  </section>
+
+  <!-- Above the new-item form, when it answers a question (`question`, or `questionGone`). -->
+  <th:block th:fragment="answering">
+    <p th:if="${questionGone}" class="alert" role="alert" th:text="#{wanted.answer.gone}">The question is no longer open.</p>
+    <p th:if="${question}" class="notice"
+       th:text="#{wanted.answer.for(${question.askerName}, ${question.title})}">Martin is looking for “Camping stove”.</p>
+  </th:block>
+
+  <th:block th:fragment="field"><input th:if="${question}" type="hidden" name="wanted" th:value="${question.id}"></th:block>
+</body>
+</html>

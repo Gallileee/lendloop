@@ -158,6 +158,10 @@ class ItemPhotoServerTests {
 		assertThat(location(response)).endsWith("/items/new?photoTooLarge");
 		assertThat(send(HttpRequest.newBuilder(uri("/items/new?photoTooLarge"))).body())
 			.contains("role=\"alert\">That file is larger than 10 MB.");
+		assertThat(location(upload("/items?wanted=5", csrf, new byte[30 * 1024 * 1024])))
+			.endsWith("/items/new?photoTooLarge&wanted=5");
+		assertThat(location(upload("/items?wanted=5&x=//evil.example", csrf, new byte[30 * 1024 * 1024])))
+			.endsWith("/items/new?photoTooLarge");
 		assertThat(location(upload("/items/7", csrf, new byte[30 * 1024 * 1024]))).endsWith("/items/7/edit?photoTooLarge");
 		assertThat(upload("/groups", csrf, new byte[30 * 1024 * 1024]).statusCode()).isEqualTo(413);
 		assertThat(items.countByOwnerId(alex.getId())).isZero();

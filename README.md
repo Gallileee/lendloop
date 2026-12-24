@@ -8,7 +8,7 @@ People keep asking online for an app that tracks what they own, what they want a
 
 ## Status
 
-**Milestones 1 and 2 are done**, and milestone 3 has started: accounts, your own items, groups with invite links, loans from request to return, loans to people who aren't on the app, email reminders about due dates, a Settings page to choose which emails you get, book details from an ISBN, search on the group page (ignoring accents and Czech word endings, forgiving one typo), group management, changing your email address, asking for more time on a loan, an email when a lent-out thing is back, and English/Czech pages and emails (see [Roadmap](#roadmap)).
+**Milestones 1 and 2 are done**, and milestone 3 has started: accounts, your own items, groups with invite links, loans from request to return, loans to people who aren't on the app, email reminders about due dates, a Settings page to choose which emails you get, book details from an ISBN, search on the group page (ignoring accents and Czech word endings, forgiving one typo), group management, changing your email address, asking for more time on a loan, an email when a lent-out thing is back, asking a group for a thing nobody has listed, and English/Czech pages and emails (see [Roadmap](#roadmap)).
 
 ## Features
 
@@ -70,6 +70,10 @@ People keep asking online for an app that tracks what they own, what they want a
     - **Delete** it, after typing its name again (like deleting a GitHub repository). Only the group and its memberships go; everyone's things and loans stay.
   - Members can leave a group. The owner can't, so a group always has someone who manages it; they hand it over or delete it instead.
   - **Open requests close when people stop sharing a group.** Leaving, being removed or the group being deleted closes every unanswered borrow request between two people who now share no group, in both directions (status *Closed: no shared group*, V19 `LAPSED`), and the confirmation says how many. Requests between people who are still together in another group stay open, and agreed loans carry on.
+- **"Does anyone have…?"** (`WantedItems`, V26) on a group's page: ask for a thing nobody has listed, with an optional note and the last day you need it (at most 90 days ahead, 5 open questions per person).
+  - *I have one* opens the new-item form with the name filled in. Once it's saved, the asker gets one email with a link to the item, and the group sees it under the question.
+  - Asking emails nobody; the group sees it on the page. An answer is one email per person who has one, part of the borrow-request emails.
+  - Only the group's members can see or answer it (others get 404), and only the asker can close it (*Found it* or *Take it back*). It also goes when the asker leaves the group or deletes the account: its foreign key is to the membership. Screenshot: [on a phone](docs/screenshots/wanted-group-375.png).
 - **Invite links are safe to paste into a chat.**
   - Opening the link only asks "Join …?". Joining needs a POST, so a chat app's link preview can't add anyone.
   - Someone logged out is sent to the login page (or sign-up) and then back to the invite.
@@ -179,6 +183,7 @@ Open http://localhost:8080, create an account and add some things. Data is kept 
 | `COVERS_BASE_URL` | `https://covers.openlibrary.org` | Where browsers load book covers from (for users who turned them on). Empty: covers are off for everyone |
 | `LOGIN_MAX_FAILURES_PER_EMAIL` / `LOGIN_MAX_FAILURES_PER_IP` / `LOGIN_WINDOW` | `5` / `30` / `15m` | Failed-login limits. Behind a reverse proxy the client IP must come from `X-Forwarded-For`, or every user shares the proxy's IP; the `prod` profile does that (see [Deploy](#deploy)) |
 | `REMINDERS_CRON` | `0 0 8 * * *` | When the reminder job runs (Spring cron, server time zone); `-` turns it off |
+| `WANTED_CLEANUP_CRON` | `0 45 3 * * *` | When "Does anyone have…?" questions past their date are deleted (nobody sees them from the day after anyway); `-` turns it off |
 | `UNCONFIRMED_CLEANUP_CRON` / `UNCONFIRMED_DELETE_AFTER` / `UNCONFIRMED_WARNING_PERIOD` | `0 30 3 * * *` / `30d` / `7d` | When the unconfirmed-account job runs (`-` turns it off), how long after sign-up an unused unconfirmed account is deleted, and how long before that it is warned (must be shorter) |
 
 To use PostgreSQL and a local mail catcher (needs Docker):
@@ -245,6 +250,7 @@ The HTTP tests extend `WebTest`. It deliberately has **no test transaction**: ea
 - `CalendarLinkTests` and `ICalendarTest`: what each side of a loan sees in the calendar, a returned loan leaving it, the language, replaced, turned-off and guessed links, login and CSRF for changing the link, an old settings save not bringing a replaced link back; escaping, line breaks in names, and folding long lines between characters.
 - `ExtensionTests`: asking for more time over HTTP: nothing moves before the answer, the allowed dates, one open request, only the borrower asks and only the owner answers, an answer to a date that changed or has passed, a return in between, reminders, calendar and history after an accept, and the emails with their setting and language.
 - `ReturnWatchTests`: "Tell me when it's back": one email each in the order asked, none on a second click or the next loan, who may wait for what, nobody seeing who waits, and every way waiting ends. The overlapping cases of both (return and accept, two accepts, waiting behind a return, taking the item off the shelf) run on real locks in `PostgresMigrationTest`.
+- `WantedItemTests`: "Does anyone have…?": who sees, answers and closes a question (outsiders get the same 404 as for one that doesn't exist), the limits, expiry, one item and one email for clicks at the same moment, and every way it ends. `WantedPostgresTest` overlaps answering, closing, leaving and deleting the account on real PostgreSQL locks.
 - `ClosedMigrationConnectionTest`: loans can still be saved on H2 after the connection that ran the migrations is closed (V22).
 - `LoanConstraintTests`: the database refuses two active loans for one item and duplicate open requests.
 - `ItemFilterTest`: turning query parameters into a filter (trimming, cutting, unknown categories ignored) and escaping `%`, `_` and `\` for LIKE, with the text folded like the items' (no Spring).
@@ -276,6 +282,7 @@ src/main/java/io/github/gallileee/lendloop/
   book/       ISBN parsing and validation, Open Library lookup (BookLookup, OpenLibraryClient), cover links (BookCovers)
   group/      groups, membership, invite tokens, join flow
   loan/       loans: state machine (Loan), rules (LoanService), pages, reminder job and emails
+  wanted/     "Does anyone have…?": questions to a group, answers, the email to the asker
   calendar/   the calendar link: iCalendar file of due dates (CalendarService, ICalendar)
   demo/       the demo profile: made-up data, logins on the login page, the startup check
   web/        home redirect, login page, top bar data, date formatting, page language
@@ -304,6 +311,7 @@ The code is organised by feature (`user`, `item`) rather than by layer, so every
 - Anyone who has a calendar link can read it until it is replaced or turned off; logging out everywhere else turns it off, but changing the password doesn't. The calendar app decides how often it looks for changes (it is asked for every 6 hours, but some take a day), and it can only reach a server that is on the internet.
 - "Today", due dates and the days in an item's history use the server's time zone. "Late" is counted to the moment the owner clicks *It's back*, so an owner who clicks late makes the borrower look late.
 - Everyone waiting for an item is told at the same time; it isn't held for whoever asked first. The emails are sent in the background and a failed one isn't retried, although that person's entry is gone.
+- A question to a group is only on the group's page, so members see it when they next open it. Someone who has already listed the thing, or keeps it unlisted, can't point an answer at that item; *I have one* always adds a new one.
 - The owner isn't emailed when a borrower withdraws a request for more time; it only leaves their Loans page.
 - Only the owner can mark a loan as returned. If they forget, it stays lent out.
 - A borrower outside the app is just a name, with no contact details, so their reminders go to the owner. Earlier names are suggested and a name typed in different case is merged, but a typo ("Granma") is still a new person.

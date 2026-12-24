@@ -403,3 +403,12 @@ a.status { text-decoration: none; }
 }
 .footer nav { display: flex; gap: 16px; flex-wrap: wrap; justify-content: center; }
 .footer a[aria-current] { color: var(--text); text-decoration: none; font-weight: 600; }
+
+/* --- "Does anyone have…?" --- */
+.wanted > p { margin: 0 0 12px; }
+.wanted > .item-list { margin-bottom: 12px; }
+.wanted-offer { margin: 8px 0 0; overflow-wrap: anywhere; }
+.wanted .ask-form { width: min(440px, 100%); }
+.wanted .ask-form > .alert { margin: 0; }
+/* The item an answer or its email links to. */
+.item:target { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
