@@ -10,7 +10,9 @@ Every item can have a photo, and My things has a search with filters and pages. 
 
 Also fixed: someone waiting for an item who turned off emails about requests still read "We'll tell you when it's back" on the group page. It now says that the emails are off, with a link to Settings.
 
-VERIFIED_LINE
+Verified: `./mvnw verify` on Java 17, with 3am merged in: 664 tests, 0 failures, 0 skipped (Docker was running, so photos and the search also ran on PostgreSQL). The demo in the built image with 512 MB and one CPU: 24 uploads of a 24-megapixel, 10 MB photo sent at the same moment all succeeded, with about 400 MB used; before the changes above it was killed after about eight. Scripted Edge at 1440 and 375 px, English light and Czech dark: no overflow, no console errors. A photo with an EXIF orientation came out upright and without its metadata.
+
+Not verified: a photo sent from an actual iPhone, and memory use on Render itself.
 
 ## 2026-12-24: Milestone 3am, more time on a loan, and "Tell me when it's back"
 
