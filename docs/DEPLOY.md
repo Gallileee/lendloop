@@ -73,7 +73,7 @@ addresses, set `SERVER_TOMCAT_REMOTEIP_INTERNAL_PROXIES` to a regular expression
   server time = UTC in the image) only run if the app is awake at that moment, so on a sleeping
   instance reminders can be skipped. A paid instance, or a scheduled request shortly before 08:00,
   avoids that.
-- 512 MB of memory: the image limits the Java heap to 75 % of it (`-XX:MaxRAMPercentage=75`).
+- 512 MB of memory: the image limits the Java heap to a third of it (`-XX:MaxRAMPercentage=33`), since the JVM and the image decoder need the rest.
 - Emails are sent while the page waits; the `prod` profile gives up on an unreachable mail server
   after 10 seconds instead of hanging. The `http` transport has the same 10-second limit (in every
   profile), and an error answer from Resend is logged like an SMTP failure.

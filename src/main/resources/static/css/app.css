@@ -356,7 +356,9 @@ a.status { text-decoration: none; }
 .item-actions .status { align-self: center; }
 
 @media (max-width: 560px) {
-  .filter, .filter-things { grid-template-columns: minmax(0, 1fr); }
+  .filter { grid-template-columns: minmax(0, 1fr); }
+  .filter-things { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+  .filter-things .filter-text, .filter-things .filter-actions { grid-column: 1 / -1; }
   .topbar { flex-wrap: wrap; row-gap: 8px; }
   .item-actions .ask, .ask summary { width: 100%; }
   .ask-form { width: 100%; }

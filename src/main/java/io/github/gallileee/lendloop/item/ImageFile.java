@@ -16,8 +16,9 @@ import java.util.Set;
 // previews, data after the end of the picture. That is also what decoders are most often attacked
 // through (a compressed text chunk in a PNG can unpack to gigabytes).
 //
-// format is the ImageIO name; orientation is the EXIF value, 1 (upright) to 8.
-record ImageFile(String format, byte[] bytes, int orientation) {
+// format is the ImageIO name; orientation is the EXIF value, 1 (upright) to 8; progressive says that
+// the decoder has to hold the whole picture in memory at once.
+record ImageFile(String format, byte[] bytes, int orientation, boolean progressive) {
 
 	// A progressive JPEG is drawn in passes ("scans") over the whole picture, usually about ten. A few
 	// bytes are enough for one, so a small file could otherwise keep the decoder busy for minutes.
@@ -55,7 +56,7 @@ record ImageFile(String format, byte[] bytes, int orientation) {
 				kept.write(file, at, (int) end - at);
 			}
 			if (type.equals("IEND")) {
-				return new ImageFile("png", kept.toByteArray(), 1);
+				return new ImageFile("png", kept.toByteArray(), 1, false);
 			}
 			at = (int) end;
 		}
@@ -65,6 +66,7 @@ record ImageFile(String format, byte[] bytes, int orientation) {
 	private static ImageFile jpeg(byte[] file) throws UnusablePhotoException {
 		ByteArrayOutputStream kept = new ByteArrayOutputStream(file.length);
 		int orientation = 1;
+		boolean progressive = false;
 		int scans = 0;
 		int at = 0;
 		while (true) {
@@ -97,6 +99,10 @@ record ImageFile(String format, byte[] bytes, int orientation) {
 			if (code == 0xda && ++scans > MAX_SCANS) {
 				throw new UnusablePhotoException(Reason.UNREADABLE);
 			}
+			// Every frame type but the two that are decoded row by row.
+			if (code >= 0xc2 && code <= 0xcf && code != 0xc4 && code != 0xcc) {
+				progressive = true;
+			}
 			if (code == 0xe1 && startsWith(file, at + 2, EXIF)) {
 				orientation = orientation(file, at + 2 + EXIF.length, end);
 			}
@@ -107,7 +113,7 @@ record ImageFile(String format, byte[] bytes, int orientation) {
 		}
 		kept.write(0xff);
 		kept.write(0xd9);
-		return new ImageFile("jpeg", kept.toByteArray(), orientation);
+		return new ImageFile("jpeg", kept.toByteArray(), orientation, progressive);
 	}
 
 	// Of the application segments, only the two that say how the colours are stored; no comments.

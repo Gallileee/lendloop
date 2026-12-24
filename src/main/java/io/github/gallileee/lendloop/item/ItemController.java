@@ -8,7 +8,6 @@ import io.github.gallileee.lendloop.security.AppUserDetails;
 import io.github.gallileee.lendloop.web.Dates;
 import io.github.gallileee.lendloop.web.Messages;
 import jakarta.validation.Valid;
-import java.io.IOException;
 import java.util.List;
 import java.util.Optional;
 import org.slf4j.Logger;
@@ -86,10 +85,11 @@ public class ItemController {
 	// A GET, because it only reads: nothing is saved until the user submits the form below it.
 	@GetMapping("/new")
 	String newForm(@RequestParam(required = false) String isbn,
-			@RequestParam(required = false) String photoTooLarge, Model model) {
+			@RequestParam(required = false) String photoTooLarge, @RequestParam(required = false) String photoBusy,
+			Model model) {
 		ItemForm form = new ItemForm();
 		model.addAttribute("form", form);
-		model.addAttribute("photoTooLarge", photoTooLarge != null);
+		model.addAttribute("photoProblem", photoProblem(photoTooLarge, photoBusy));
 		if (isbn != null && !isbn.isBlank()) {
 			lookUp(isbn.strip(), form, model);
 		}
@@ -136,6 +136,14 @@ public class ItemController {
 		return "redirect:/items";
 	}
 
+	// The message for an upload that UploadLimitFilter sent back here, or null.
+	private static String photoProblem(String tooLarge, String busy) {
+		if (tooLarge != null) {
+			return UnusablePhotoException.Reason.TOO_MANY_BYTES.messageCode();
+		}
+		return busy == null ? null : UnusablePhotoException.Reason.BUSY.messageCode();
+	}
+
 	// The new photo, or null when no file was chosen. A file that can't be used, or that the browser
 	// will have dropped because of another mistake in the form, is an error of the photo field.
 	private ConvertedPhoto convertPhoto(ItemForm form, BindingResult result) {
@@ -147,28 +155,22 @@ public class ItemController {
 			return null;
 		}
 		try {
-			if (form.getPhoto().getSize() > PhotoConverter.MAX_BYTES) {
-				throw new UnusablePhotoException(UnusablePhotoException.Reason.TOO_MANY_BYTES);
-			}
-			return photoConverter.convert(form.getPhoto().getBytes());
+			return photoConverter.convert(form.getPhoto(), form.getPhoto().getSize());
 		}
 		catch (UnusablePhotoException e) {
 			result.rejectValue("photo", e.getReason().messageCode());
-		}
-		catch (IOException e) {
-			log.warn("Reading an uploaded photo failed: {}", e.toString());
-			result.rejectValue("photo", UnusablePhotoException.Reason.UNREADABLE.messageCode());
 		}
 		return null;
 	}
 
 	@GetMapping("/{id}/edit")
 	String editForm(@AuthenticationPrincipal AppUserDetails me, @PathVariable Long id,
-			@RequestParam(required = false) String photoTooLarge, Model model) {
+			@RequestParam(required = false) String photoTooLarge, @RequestParam(required = false) String photoBusy,
+			Model model) {
 		Item item = itemService.getOwned(id, me.id());
 		model.addAttribute("item", item);
 		model.addAttribute("form", ItemForm.from(item));
-		model.addAttribute("photoTooLarge", photoTooLarge != null);
+		model.addAttribute("photoProblem", photoProblem(photoTooLarge, photoBusy));
 		return "items/form";
 	}
 

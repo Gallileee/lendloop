@@ -58,12 +58,12 @@
           <label for="photo"><th:block th:text="#{itemForm.photo}">Photo</th:block>
             <span class="muted" th:text="#{common.optional}">(optional)</span></label>
           <input type="file" th:field="*{photo}" accept="image/jpeg,image/png"
-                 th:attr="aria-invalid=${photoTooLarge == true or #fields.hasErrors('photo')},data-max-bytes=${maxPhotoBytes}"
+                 th:attr="aria-invalid=${photoProblem != null or #fields.hasErrors('photo')},data-max-bytes=${maxPhotoBytes}"
                  aria-describedby="photo-hint photo-error">
           <span id="photo-hint" class="hint" th:text="#{itemForm.photo.hint}">JPEG or PNG, up to 10 MB.</span>
           <span id="photo-error" class="field-error" role="alert"><th:block
                 th:if="${#fields.hasErrors('photo')}" th:errors="*{photo}"></th:block><th:block
-                th:if="${photoTooLarge}" th:text="#{validation.photo.bytes}">Too large.</th:block></span>
+                th:if="${photoProblem}" th:text="#{${photoProblem}}">Too large.</th:block></span>
           <label th:if="${item != null and item.photoVersion != null}" class="checkbox">
             <input type="checkbox" th:field="*{removePhoto}">
             <th:block th:text="#{itemForm.photo.remove}">Remove the photo</th:block>

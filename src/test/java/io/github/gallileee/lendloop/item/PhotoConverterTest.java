@@ -206,6 +206,13 @@ class PhotoConverterTest {
 				() -> assertRefused(many.toByteArray(), Reason.UNREADABLE));
 	}
 
+	@Test
+	void aProgressiveJpegHasALowerPixelLimit() throws Exception {
+		assertRefused(progressive(new BufferedImage(4000, 2501, BufferedImage.TYPE_INT_RGB)),
+				Reason.TOO_MANY_PIXELS_AT_ONCE);
+		converter.convert(TestImages.file(new BufferedImage(4000, 2501, BufferedImage.TYPE_INT_RGB), "jpeg"));
+	}
+
 	private static byte[] progressive(BufferedImage image) throws IOException {
 		ImageWriter writer = ImageIO.getImageWritersByFormatName("jpeg").next();
 		ByteArrayOutputStream out = new ByteArrayOutputStream();

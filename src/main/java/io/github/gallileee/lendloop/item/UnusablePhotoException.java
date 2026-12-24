@@ -6,6 +6,7 @@ public class UnusablePhotoException extends Exception {
 	public enum Reason {
 		TOO_MANY_BYTES("validation.photo.bytes"),
 		TOO_MANY_PIXELS("validation.photo.pixels"),
+		TOO_MANY_PIXELS_AT_ONCE("validation.photo.progressive"),
 		NOT_JPEG_OR_PNG("validation.photo.type"),
 		UNREADABLE("validation.photo.unreadable"),
 		BUSY("validation.photo.busy");

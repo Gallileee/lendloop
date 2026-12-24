@@ -9,6 +9,7 @@ import java.awt.image.BufferedImage;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
+import java.io.InputStream;
 import java.util.concurrent.Semaphore;
 import java.util.concurrent.TimeUnit;
 import javax.imageio.IIOImage;
@@ -19,6 +20,8 @@ import javax.imageio.ImageWriteParam;
 import javax.imageio.ImageWriter;
 import javax.imageio.stream.MemoryCacheImageInputStream;
 import javax.imageio.stream.MemoryCacheImageOutputStream;
+import org.springframework.core.io.ByteArrayResource;
+import org.springframework.core.io.InputStreamSource;
 import org.springframework.stereotype.Component;
 
 // Turns an uploaded file into two new JPEGs, a picture and a thumbnail. Only pixels get from the
@@ -35,6 +38,10 @@ public class PhotoConverter {
 	static final long MAX_PIXELS = 25_000_000;
 	static final int MAX_SIDE = 12_000;
 
+	// Progressive JPEGs can't be read row by row: the decoder keeps up to 6 bytes for every pixel,
+	// outside the Java heap. Cameras and phones don't save photos this way.
+	static final long MAX_PROGRESSIVE_PIXELS = 10_000_000;
+
 	static final int PICTURE_SIDE = 1200;
 	static final int THUMBNAIL_SIDE = 320;
 
@@ -45,17 +52,22 @@ public class PhotoConverter {
 	static final int MAX_STORED_BYTES = 500_000;
 
 	// One at a time: decoding needs tens of megabytes, and the free host has 512 MB for everything.
+	// The file itself is read inside too, so waiting uploads stay on disk.
 	private final Semaphore decoding = new Semaphore(1);
 
 	public ConvertedPhoto convert(byte[] upload) throws UnusablePhotoException {
-		if (upload.length > MAX_BYTES) {
+		return convert(new ByteArrayResource(upload), upload.length);
+	}
+
+	public ConvertedPhoto convert(InputStreamSource upload, long size) throws UnusablePhotoException {
+		if (size > MAX_BYTES) {
 			throw new UnusablePhotoException(Reason.TOO_MANY_BYTES);
 		}
-		ImageFile file = ImageFile.parse(upload);
 		if (!startDecoding()) {
 			throw new UnusablePhotoException(Reason.BUSY);
 		}
 		try {
+			ImageFile file = ImageFile.parse(read(upload));
 			BufferedImage picture = turn(shrink(decode(file), PICTURE_SIDE), file.orientation());
 			return new ConvertedPhoto(jpeg(picture), jpeg(shrink(picture, THUMBNAIL_SIDE)));
 		}
@@ -66,6 +78,19 @@ public class PhotoConverter {
 		finally {
 			decoding.release();
 		}
+	}
+
+	// In small pieces: FileInputStream.readAllBytes asks for the whole file at once, and the JVM then
+	// takes a buffer of that size outside the heap, which isn't given back to the system.
+	private static byte[] read(InputStreamSource upload) throws IOException {
+		ByteArrayOutputStream file = new ByteArrayOutputStream();
+		try (InputStream in = upload.getInputStream()) {
+			byte[] piece = new byte[16 * 1024];
+			for (int length = in.read(piece); length >= 0; length = in.read(piece)) {
+				file.write(piece, 0, length);
+			}
+		}
+		return file.toByteArray();
 	}
 
 	private boolean startDecoding() {
@@ -86,6 +111,9 @@ public class PhotoConverter {
 			int height = reader.getHeight(0);
 			if ((long) width * height > MAX_PIXELS || Math.max(width, height) > MAX_SIDE) {
 				throw new UnusablePhotoException(Reason.TOO_MANY_PIXELS);
+			}
+			if (file.progressive() && (long) width * height > MAX_PROGRESSIVE_PIXELS) {
+				throw new UnusablePhotoException(Reason.TOO_MANY_PIXELS_AT_ONCE);
 			}
 			int step = (Math.max(width, height) + MAX_DECODED_SIDE - 1) / MAX_DECODED_SIDE;
 			ImageReadParam param = reader.getDefaultReadParam();
