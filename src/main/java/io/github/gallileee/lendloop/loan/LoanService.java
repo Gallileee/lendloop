@@ -27,11 +27,16 @@ import org.springframework.transaction.annotation.Transactional;
 // this service checks that the right person asks for them:
 //   borrower: request (needs a shared group, a lendable item that isn't theirs), cancel
 //   owner:    approve with a due date, decline, mark returned, lend to someone outside the app
+//   borrower: propose a later due date and take that back; owner: accept or decline it
 // Anyone else gets LoanNotFoundException (404).
 //
 // Two writes that race (two requests at once, two approvals of the same item) are stopped by
 // the unique constraints from V3__loans.sql. The repository flushes inside each method, so the
 // violation surfaces here as a DataIntegrityViolationException and the controller reports it.
+//
+// Returning a loan and everything about a proposed due date lock the loan's row first. A save
+// writes every column, so otherwise an accept that overlaps a return would make the loan active
+// again, and two clicks could both succeed.
 //
 // A new request, its answer and its withdrawal are published as a RequestEvent; RequestEmails
 // tells the other side by email once the transaction has committed.
@@ -40,6 +45,7 @@ public class LoanService {
 
 	static final int MAX_LOAN_DAYS = 365;
 	static final int DEFAULT_LOAN_DAYS = 14;
+	static final int DEFAULT_EXTENSION_DAYS = 7;
 	static final int MAX_NAME_LENGTH = 60;
 	static final int HISTORY_PAGE_SIZE = 20;
 
@@ -51,16 +57,18 @@ public class LoanService {
 	private final ItemRepository items;
 	private final AppUserRepository users;
 	private final GroupMemberRepository members;
+	private final ReturnWatches watches;
 	private final Dates dates;
 	private final Clock clock;
 	private final ApplicationEventPublisher events;
 
 	public LoanService(LoanRepository loans, ItemRepository items, AppUserRepository users,
-			GroupMemberRepository members, Dates dates, Clock clock, ApplicationEventPublisher events) {
+			GroupMemberRepository members, ReturnWatches watches, Dates dates, Clock clock, ApplicationEventPublisher events) {
 		this.loans = loans;
 		this.items = items;
 		this.users = users;
 		this.members = members;
+		this.watches = watches;
 		this.dates = dates;
 		this.clock = clock;
 		this.events = events;
@@ -69,6 +77,11 @@ public class LoanService {
 	// Everything the loans page shows, from the point of view of one user.
 	public record Overview(List<Loan> incomingRequests, List<Loan> lentOut, List<Loan> borrowed,
 			List<Loan> myRequests, List<Loan> history) {
+
+		// Borrowers of my things who asked for more time.
+		public List<Loan> extensionRequests() {
+			return lentOut.stream().filter(Loan::isExtensionOpen).toList();
+		}
 	}
 
 	// Everything that has a due date now, from the point of view of one user.
@@ -122,10 +135,7 @@ public class LoanService {
 		if (loans.existsByItemIdAndBorrowerIdAndStatus(itemId, borrowerId, LoanStatus.REQUESTED)) {
 			throw new LoanRuleException("loan.rule.alreadyAsked");
 		}
-		String note = message == null || message.isBlank() ? null : message.trim();
-		if (note != null && note.length() > 300) {
-			throw new LoanRuleException("loan.rule.messageTooLong", 300);
-		}
+		String note = note(message);
 		Loan loan = loans.saveAndFlush(new Loan(item, users.getReferenceById(borrowerId), note, clock.instant()));
 		events.publishEvent(new RequestEvent(loan.getId(), RequestEvent.Kind.REQUESTED));
 		return loan;
@@ -185,18 +195,75 @@ public class LoanService {
 		return loan;
 	}
 
+	// Also tells whoever is waiting for the item. A proposed due date still open is simply dropped.
 	@Transactional
 	public Loan markReturned(Long loanId, Long ownerId) {
+		loans.findAndLock(loanId);
 		Loan loan = asOwner(loanId, ownerId);
 		loan.markReturned(clock.instant());
+		loans.flush();
+		watches.itemReturned(loan.getItem().getId());
+		return loan;
+	}
+
+	// The borrower proposes a later due date; it only changes if the owner accepts.
+	@Transactional
+	public Loan askForExtension(Long loanId, Long borrowerId, LocalDate newDueDate, String message) {
+		loans.findAndLock(loanId);
+		Loan loan = asBorrower(loanId, borrowerId);
+		String note = note(message);
+		loan.askForExtension(newDueDate, note);
+		DueDateRange allowed = extensionRange(loan);
+		if (newDueDate == null || newDueDate.isBefore(allowed.min()) || newDueDate.isAfter(allowed.max())) {
+			throw new LoanRuleException("loan.rule.extensionDate");
+		}
+		loans.flush();
+		events.publishEvent(new RequestEvent(loan.getId(), RequestEvent.Kind.EXTENSION_ASKED));
+		return loan;
+	}
+
+	// `shownDueDate` is the date the owner had in front of them: the borrower may have taken their
+	// proposal back and made another one since.
+	@Transactional
+	public Loan acceptExtension(Long loanId, Long ownerId, LocalDate shownDueDate) {
+		Loan loan = answeredExtension(loanId, ownerId, shownDueDate);
+		// Nobody answered in time. Accepting now would only make the loan overdue from another day.
+		if (loan.isExtensionOpen() && loan.getExtensionDueDate().isBefore(dates.today())) {
+			throw new LoanRuleException("loan.rule.extensionPassed");
+		}
+		loan.acceptExtension();
+		events.publishEvent(new RequestEvent(loan.getId(), RequestEvent.Kind.EXTENSION_ACCEPTED));
+		return loan;
+	}
+
+	@Transactional
+	public Loan declineExtension(Long loanId, Long ownerId, LocalDate shownDueDate) {
+		Loan loan = answeredExtension(loanId, ownerId, shownDueDate);
+		loan.declineExtension();
+		events.publishEvent(new RequestEvent(loan.getId(), RequestEvent.Kind.EXTENSION_DECLINED));
+		return loan;
+	}
+
+	@Transactional
+	public Loan withdrawExtension(Long loanId, Long borrowerId) {
+		loans.findAndLock(loanId);
+		Loan loan = asBorrower(loanId, borrowerId);
+		loan.withdrawExtension();
+		return loan;
+	}
+
+	private Loan answeredExtension(Long loanId, Long ownerId, LocalDate shownDueDate) {
+		loans.findAndLock(loanId);
+		Loan loan = asOwner(loanId, ownerId);
+		if (loan.isExtensionOpen() && !loan.getExtensionDueDate().equals(shownDueDate)) {
+			throw new LoanRuleException("loan.rule.extensionChanged");
+		}
 		return loan;
 	}
 
 	@Transactional
 	public Loan cancel(Long loanId, Long borrowerId) {
-		Loan loan = loans.findWithParties(loanId)
-			.filter(l -> l.isBorrowedBy(borrowerId))
-			.orElseThrow(() -> new LoanNotFoundException(loanId));
+		Loan loan = asBorrower(loanId, borrowerId);
 		loan.cancel(clock.instant());
 		events.publishEvent(new RequestEvent(loan.getId(), RequestEvent.Kind.WITHDRAWN));
 		return loan;
@@ -204,7 +271,7 @@ public class LoanService {
 
 	// Before an account is deleted, in the same transaction: the loans it returned stay in the owners'
 	// history with nothing left about who it was. Only what the history shows is kept: the item, the
-	// due date, and the days it was lent and returned. The exact times go too, because they could be
+	// due date (and the first one, if it was moved), and the days it was lent and returned. The exact times go too, because they could be
 	// matched with an email or a server log. What isn't returned keeps its borrower, and so is
 	// deleted with the account (on delete cascade). The database checks that no user, name or message
 	// is left (V21).
@@ -279,11 +346,42 @@ public class LoanService {
 		return new DueDateRange(today, today.plusDays(DEFAULT_LOAN_DAYS), today.plusDays(MAX_LOAN_DAYS));
 	}
 
+	// The dates a borrower can propose for each of these loans, by loan id; a loan already due a year
+	// from now has none.
+	public Map<Long, DueDateRange> extensionRanges(Collection<Loan> borrowed) {
+		return borrowed.stream()
+			.filter(l -> !extensionRange(l).min().isAfter(extensionRange(l).max()))
+			.collect(Collectors.toMap(Loan::getId, this::extensionRange));
+	}
+
+	// Later than the current due date and than today, and like any due date at most a year away.
+	private DueDateRange extensionRange(Loan loan) {
+		LocalDate today = dates.today();
+		LocalDate from = loan.getDueDate().isAfter(today) ? loan.getDueDate() : today;
+		LocalDate max = today.plusDays(MAX_LOAN_DAYS);
+		LocalDate week = from.plusDays(DEFAULT_EXTENSION_DAYS);
+		return new DueDateRange(from.plusDays(1), week.isAfter(max) ? max : week, max);
+	}
+
+	private static String note(String message) {
+		String note = message == null || message.isBlank() ? null : message.trim();
+		if (note != null && note.length() > 300) {
+			throw new LoanRuleException("loan.rule.messageTooLong", 300);
+		}
+		return note;
+	}
+
 	private void requireValidDueDate(LocalDate dueDate) {
 		LocalDate today = dates.today();
 		if (dueDate == null || dueDate.isBefore(today) || dueDate.isAfter(today.plusDays(MAX_LOAN_DAYS))) {
 			throw new LoanRuleException("loan.rule.dueDate");
 		}
+	}
+
+	private Loan asBorrower(Long loanId, Long borrowerId) {
+		return loans.findWithParties(loanId)
+			.filter(l -> l.isBorrowedBy(borrowerId))
+			.orElseThrow(() -> new LoanNotFoundException(loanId));
 	}
 
 	private Loan asOwner(Long loanId, Long ownerId) {

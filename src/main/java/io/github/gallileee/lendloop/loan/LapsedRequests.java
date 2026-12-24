@@ -26,19 +26,23 @@ import org.springframework.transaction.annotation.Transactional;
 // the leaver, or the group owner who removed someone or deleted the group) is told by email once
 // the transaction commits (RequestEmails); the owner only if they were emailed about the request.
 // Each person gets one email per action, listing all their closed requests.
+//
+// "Tell me when it's back" between them ends the same way (ReturnWatches), without an email.
 @Component
 class LapsedRequests implements MembershipEndListener {
 
 	private final LoanRepository loans;
 	private final GroupMemberRepository members;
+	private final ReturnWatches watches;
 	private final Clock clock;
 
 	private final ApplicationEventPublisher events;
 
-	LapsedRequests(LoanRepository loans, GroupMemberRepository members, Clock clock,
+	LapsedRequests(LoanRepository loans, GroupMemberRepository members, ReturnWatches watches, Clock clock,
 			ApplicationEventPublisher events) {
 		this.loans = loans;
 		this.members = members;
+		this.watches = watches;
 		this.clock = clock;
 		this.events = events;
 	}
@@ -50,6 +54,7 @@ class LapsedRequests implements MembershipEndListener {
 		if (userIds.isEmpty()) {
 			return 0;
 		}
+		watches.membershipsEnded(userIds);
 		List<Loan> open = loans.findOpenRequestsInvolving(userIds);
 		Instant now = clock.instant();
 		// Several requests between the same two people need one check, not one each.

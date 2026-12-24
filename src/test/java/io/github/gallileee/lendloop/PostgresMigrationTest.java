@@ -16,6 +16,7 @@ import io.github.gallileee.lendloop.loan.LoanRepository;
 import io.github.gallileee.lendloop.loan.LoanRuleException;
 import io.github.gallileee.lendloop.loan.LoanService;
 import io.github.gallileee.lendloop.loan.LoanStatus;
+import io.github.gallileee.lendloop.loan.ReturnWatches;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Instant;
@@ -72,6 +73,9 @@ class PostgresMigrationTest {
 
 	@Autowired
 	LoanRepository loans;
+
+	@Autowired
+	ReturnWatches watches;
 
 	@Autowired
 	PasswordResetService passwordResets;
@@ -335,6 +339,108 @@ class PostgresMigrationTest {
 			.hasCauseInstanceOf(LoanRuleException.class)
 			.hasMessageContaining("loan.rule.gone");
 		assertThat(loans.existsById(loan.getId())).isFalse();
+	}
+
+	// Due long after the loans of the other tests, whose reminder queries count what is due soon.
+	private Loan activeLoan(String name) {
+		Loan loan = openRequest(name);
+		return loanService.approve(loan.getId(), ownerOf(loan), LocalDate.now().plusDays(60));
+	}
+
+	// V24's columns, table and check, and the queries on them.
+	@Test
+	void moreTimeAndWaitingWorkOnPostgres() {
+		Loan loan = activeLoan("more-time");
+		Long owner = ownerOf(loan);
+		Long item = loan.getItem().getId();
+		AppUser waiting = watcher(loan, "more-time-waiting");
+
+		loanService.askForExtension(loan.getId(), loan.getBorrower().getId(), LocalDate.now().plusDays(62), "Rain");
+		assertThat(loanService.openRequestsFor(owner)).isEqualTo(1);
+		loanService.acceptExtension(loan.getId(), owner, LocalDate.now().plusDays(62));
+		assertThat(loans.findById(loan.getId()).orElseThrow().getDueDate()).isEqualTo(LocalDate.now().plusDays(62));
+		assertThatThrownBy(() -> jdbc.update("update loan set extension_status = 'OPEN' where id = ?", loan.getId()))
+			.as("open without a date").isInstanceOf(DataIntegrityViolationException.class);
+		assertThatThrownBy(() -> jdbc.update("update loan set extension_note = 'x' where id = ?", loan.getId()))
+			.as("a note without a proposal").isInstanceOf(DataIntegrityViolationException.class);
+
+		watches.watch(item, waiting.getId());
+		assertThat(watches.itemsWatchedBy(waiting.getId())).containsExactly(item);
+		loanService.markReturned(loan.getId(), owner);
+		assertThat(watches.itemsWatchedBy(waiting.getId())).isEmpty();
+	}
+
+	// Without the lock the accept would save the loan as it read it: lent out again.
+	@Test
+	void aReturnWinsOverAnAcceptThatOverlapsItOnPostgres() {
+		Loan loan = activeLoan("return-accept");
+		Long owner = ownerOf(loan);
+		LocalDate later = LocalDate.now().plusDays(62);
+		loanService.askForExtension(loan.getId(), loan.getBorrower().getId(), later, null);
+
+		assertThatThrownBy(() -> whileUncommitted(() -> loanService.markReturned(loan.getId(), owner),
+				() -> loanService.acceptExtension(loan.getId(), owner, later)))
+			.hasMessageContaining("loan.rule.alreadyBack");
+		assertThat(loans.findById(loan.getId()).orElseThrow().getStatus()).isEqualTo(LoanStatus.RETURNED);
+	}
+
+	@Test
+	void theSecondOfTwoAcceptsIsRefusedOnPostgres() {
+		Loan loan = activeLoan("accept-twice");
+		Long owner = ownerOf(loan);
+		LocalDate later = LocalDate.now().plusDays(62);
+		loanService.askForExtension(loan.getId(), loan.getBorrower().getId(), later, null);
+
+		assertThatThrownBy(() -> whileUncommitted(() -> loanService.acceptExtension(loan.getId(), owner, later),
+				() -> loanService.acceptExtension(loan.getId(), owner, later)))
+			.hasMessageContaining("loan.rule.extensionAnswered");
+	}
+
+	// Otherwise the entry would be added after everyone was told, and wait for nothing.
+	@Test
+	void nobodyStartsWaitingBehindAReturnOnPostgres() {
+		Loan loan = activeLoan("return-watch");
+		AppUser waiting = watcher(loan, "return-watch-waiting");
+
+		assertThatThrownBy(() -> whileUncommitted(() -> loanService.markReturned(loan.getId(), ownerOf(loan)),
+				() -> watches.watch(loan.getItem().getId(), waiting.getId())))
+			.hasMessageContaining("watch.rule.atHome");
+		assertThat(watches.itemsWatchedBy(waiting.getId())).isEmpty();
+	}
+
+	// Both orders: the entry is refused, or removed.
+	@Test
+	void nobodyWaitsForAnItemTakenOffTheShelfOnPostgres() throws Exception {
+		Loan loan = activeLoan("shelf-watch");
+		Long item = loan.getItem().getId();
+		AppUser waiting = watcher(loan, "shelf-watch-waiting");
+		ItemForm hidden = new ItemForm();
+		hidden.setName("Hammer");
+		hidden.setCategory(Category.TOOL);
+		hidden.setAvailable(false);
+
+		whileUncommitted(() -> watches.watch(item, waiting.getId()),
+				() -> itemService.update(item, ownerOf(loan), hidden));
+		assertThat(watches.itemsWatchedBy(waiting.getId())).isEmpty();
+
+		hidden.setAvailable(true);
+		itemService.update(item, ownerOf(loan), hidden);
+		hidden.setAvailable(false);
+		assertThatThrownBy(() -> whileUncommitted(() -> itemService.update(item, ownerOf(loan), hidden),
+				() -> watches.watch(item, waiting.getId())))
+			.hasMessageContaining("loan.rule.noSuchItem");
+		assertThat(watches.itemsWatchedBy(waiting.getId())).isEmpty();
+	}
+
+	// Someone else in the owner's groups, who can be emailed.
+	private AppUser watcher(Loan loan, String name) {
+		AppUser user = new AppUser("pg-" + name + "@example.com", "Waiting", "{noop}secret");
+		user.markEmailVerified(Instant.now());
+		user = users.save(user);
+		GroupForm form = new GroupForm();
+		form.setName(name);
+		groupService.join(groupService.create(ownerOf(loan), form).getInviteToken(), user.getId());
+		return user;
 	}
 
 	private Long ownerOf(Loan loan) {

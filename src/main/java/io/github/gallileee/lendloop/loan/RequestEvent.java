@@ -23,7 +23,13 @@ record RequestEvent(Long loanId, Kind kind) {
 		// The other person deleted their account, and the open request went with it
 		// (DeletedAccountRequests). The owner is told only if they were emailed about the request.
 		DELETED_TO_OWNER(LoanStatus.REQUESTED),
-		DELETED_TO_BORROWER(LoanStatus.REQUESTED);
+		DELETED_TO_BORROWER(LoanStatus.REQUESTED),
+		// The borrower asked for more time: the owner is told. Right away, also with one email a day,
+		// because the due date may come before the evening.
+		EXTENSION_ASKED(LoanStatus.ACTIVE),
+		// The owner's answer to that: the borrower is told.
+		EXTENSION_ACCEPTED(LoanStatus.ACTIVE),
+		EXTENSION_DECLINED(LoanStatus.ACTIVE);
 
 		// The status the loan has right after this change. If it has moved on by the time the
 		// email is written, the email would be out of date and isn't sent.
@@ -37,7 +43,16 @@ record RequestEvent(Long loanId, Kind kind) {
 		// borrower hears the owner's answers, lapses the owner caused and that the owner is gone.
 		boolean toOwner() {
 			return this == REQUESTED || this == WITHDRAWN || this == LAPSED_TO_OWNER
-					|| this == DELETED_TO_OWNER;
+					|| this == DELETED_TO_OWNER || this == EXTENSION_ASKED;
+		}
+
+		// Whether the loan still is what the email would say.
+		boolean isCurrent(Loan loan) {
+			return loan.getStatus() == status && switch (this) {
+				case EXTENSION_ASKED -> loan.isExtensionOpen();
+				case EXTENSION_DECLINED -> loan.isExtensionDeclined();
+				default -> true;
+			};
 		}
 
 		// A later email to the owner about a request. Only sent if they were emailed about the

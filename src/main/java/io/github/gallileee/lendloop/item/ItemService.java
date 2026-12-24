@@ -93,6 +93,9 @@ public class ItemService {
 			item.setPhotoVersion(null);
 			photos.deleteByItemId(id);
 		}
+		if (!item.isAvailable()) {
+			items.deleteReturnWatches(id);
+		}
 		return item;
 	}
 

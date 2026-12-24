@@ -2,10 +2,12 @@ package io.github.gallileee.lendloop.group;
 
 import io.github.gallileee.lendloop.item.Category;
 import io.github.gallileee.lendloop.loan.LoanService;
+import io.github.gallileee.lendloop.loan.ReturnWatches;
 import io.github.gallileee.lendloop.security.AppUserDetails;
 import io.github.gallileee.lendloop.web.Dates;
 import io.github.gallileee.lendloop.web.Messages;
 import jakarta.validation.Valid;
+import java.util.Set;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.stereotype.Controller;
 import org.springframework.ui.Model;
@@ -25,12 +27,15 @@ public class GroupController {
 
 	private final GroupService groupService;
 	private final LoanService loanService;
+	private final ReturnWatches watches;
 	private final Messages messages;
 	private final Dates dates;
 
-	public GroupController(GroupService groupService, LoanService loanService, Messages messages, Dates dates) {
+	public GroupController(GroupService groupService, LoanService loanService, ReturnWatches watches,
+			Messages messages, Dates dates) {
 		this.groupService = groupService;
 		this.loanService = loanService;
+		this.watches = watches;
 		this.messages = messages;
 		this.dates = dates;
 	}
@@ -65,6 +70,9 @@ public class GroupController {
 		model.addAttribute("categories", Category.values());
 		// Which items are out, and which I've already asked for, so each gets the right button.
 		model.addAttribute("loans", loanService.stateFor(page.items(), me.id()));
+		Set<Long> watched = watches.itemsWatchedBy(me.id());
+		model.addAttribute("watched", watched);
+		model.addAttribute("watchEmailsOff", !watched.isEmpty() && !watches.canTell(me.id()));
 		if (page.me().isOwner()) {
 			// Absolute, so it can be pasted into a chat. Behind a reverse proxy this needs
 			// server.forward-headers-strategy so the public host and https are used.

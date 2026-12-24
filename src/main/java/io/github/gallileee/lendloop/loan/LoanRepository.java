@@ -1,5 +1,6 @@
 package io.github.gallileee.lendloop.loan;
 
+import jakarta.persistence.LockModeType;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.Collection;
@@ -7,6 +8,7 @@ import java.util.List;
 import java.util.Optional;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.transaction.annotation.Transactional;
@@ -21,6 +23,17 @@ public interface LoanRepository extends JpaRepository<Loan, Long> {
 			select l from Loan l join fetch l.item i join fetch i.owner left join fetch l.borrower
 			where l.id = :id""")
 	Optional<Loan> findWithParties(Long id);
+
+	// Without joins, because PostgreSQL can't lock the empty side of a left join; findWithParties
+	// afterwards loads the rest. It must be the transaction's first read of the loan, so that what
+	// was waited for is seen.
+	@Lock(LockModeType.PESSIMISTIC_WRITE)
+	@Query("select l from Loan l where l.id = :id")
+	Optional<Loan> findAndLock(Long id);
+
+	@Lock(LockModeType.PESSIMISTIC_WRITE)
+	@Query("select l from Loan l where l.item.id = :itemId and l.status = 'ACTIVE'")
+	Optional<Loan> findActiveAndLock(Long itemId);
 
 	// Empty for someone else's item and for a loan to someone outside the app.
 	@Query("select l.borrower.id from Loan l where l.id = :id and l.item.owner.id = :ownerId")
@@ -137,7 +150,10 @@ public interface LoanRepository extends JpaRepository<Loan, Long> {
 			order by l.id""")
 	List<Loan> findRequestsForDigest(Long ownerId);
 
-	@Query("select count(l) from Loan l where l.item.owner.id = :ownerId and l.status = 'REQUESTED'")
+	// What waits for this owner's answer: borrow requests, and borrowers asking for more time.
+	@Query("""
+			select count(l) from Loan l
+			where l.item.owner.id = :ownerId and (l.status = 'REQUESTED' or l.extensionStatus = 'OPEN')""")
 	long countOpenRequestsFor(Long ownerId);
 
 	// Lent and not yet returned between the user and another account, in either direction. Loans

@@ -25,6 +25,9 @@
                 ? #{history.since(${@dates.local(@dates.day(loan.decidedAt))})}
                 : #{history.period(${@dates.local(@dates.day(loan.decidedAt))}, ${@dates.local(@dates.day(loan.returnedAt))})}">
             3 Nov 2026 – 12 Nov 2026</span>
+          <span th:if="${loan.originalDueDate}" class="history-when"
+                th:text="#{history.moved(${@dates.local(loan.originalDueDate)}, ${@dates.local(loan.dueDate)})}">
+            Due date moved from 10 Nov 2026 to 17 Nov 2026</span>
         </span>
         <span th:if="${loan.returnedAt == null}" class="history-end"
               th:insert="~{fragments :: due(${loan}, ${today})}"></span>

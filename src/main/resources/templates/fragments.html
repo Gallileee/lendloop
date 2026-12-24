@@ -74,6 +74,11 @@
           th:text="#{loan.due(${@dates.local(loan.dueDate)})}">Due 17 Nov 2026</span>
   </th:block>
 
+  <th:block th:fragment="moved(loan)">
+    <span th:if="${loan.originalDueDate}" class="muted"
+          th:text="#{loan.movedFrom(${@dates.local(loan.originalDueDate)})}">moved from 10 Nov 2026</span>
+  </th:block>
+
   <script th:fragment="confirm-and-copy">
     document.querySelectorAll("form[data-confirm]").forEach((form) =>
       form.addEventListener("submit", (e) => {

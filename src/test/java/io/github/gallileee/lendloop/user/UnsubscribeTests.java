@@ -78,7 +78,7 @@ class UnsubscribeTests extends WebTest {
 	void theRequestEmailsHaveTheirOwnLink() throws Exception {
 		mvc.perform(get(link(EmailList.REQUESTS)))
 			.andExpect(status().isOk())
-			.andExpect(content().string(containsString("emails about borrow requests and their answers")));
+			.andExpect(content().string(containsString("emails about borrow requests, extra time and things you&#39;re waiting for")));
 		mvc.perform(post(link(EmailList.REQUESTS))).andExpect(status().isOk());
 
 		assertThat(reloaded().isNotifyRequests()).isFalse();

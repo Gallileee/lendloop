@@ -91,8 +91,21 @@
                                               active=${loans.activeLoan(item.id)}">
             <span th:if="${active != null and active.isBorrowedBy(page.me.user.id)}" class="status status-on"
                   th:text="#{group.item.youHaveIt}">You have it</span>
-            <span th:if="${active != null and !active.isBorrowedBy(page.me.user.id)}" class="status status-off"
-                  th:text="${mine} ? #{common.lentTo(${active.borrowerDisplayName})} : #{group.item.onLoan}">On loan</span>
+            <th:block th:if="${active != null and !active.isBorrowedBy(page.me.user.id)}"
+                      th:with="waiting=${watched.contains(item.id)}">
+              <a th:if="${waiting and watchEmailsOff}" class="status status-off" th:href="@{/settings}"
+                 th:text="#{group.watch.emailsOff}">Your emails about requests are off</a>
+              <span th:unless="${waiting and watchEmailsOff}" class="status status-off" th:text="${mine} ? #{common.lentTo(${active.borrowerDisplayName})}
+                    : (${waiting} ? #{group.watch.waiting} : #{group.item.onLoan})">On loan</span>
+              <form th:unless="${mine}" th:action="${waiting} ? @{/loans/watch/stop} : @{/loans/watch}" method="post">
+                <input type="hidden" name="itemId" th:value="${item.id}">
+                <input type="hidden" name="groupId" th:value="${page.group.id}">
+                <button th:unless="${waiting}" type="submit" class="button button-secondary"
+                        th:text="#{group.watch}">Tell me when it's back</button>
+                <button th:if="${waiting}" type="submit" class="button button-secondary"
+                        th:attr="aria-label=|#{common.cancel}: #{group.watch.waiting}|" th:text="#{common.cancel}">Cancel</button>
+              </form>
+            </th:block>
             <a th:if="${active == null and loans.isRequestedByMe(item.id)}" class="status status-off"
                th:href="@{/loans}" th:text="#{group.item.requested}">Requested</a>
             <details th:if="${active == null and !mine and !loans.isRequestedByMe(item.id)}" class="ask">
