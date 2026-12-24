@@ -26,7 +26,7 @@ class CalendarController {
 	@GetMapping("/calendar/{token}.ics")
 	ResponseEntity<String> calendar(@PathVariable String token) {
 		return calendars.calendarFor(token)
-			.map(calendar -> ResponseEntity.ok().contentType(ICS).body(calendar))
+			.map(calendar -> ResponseEntity.ok().contentType(ICS).header("X-Robots-Tag", "noindex").body(calendar))
 			.orElseGet(() -> ResponseEntity.notFound().build());
 	}
 

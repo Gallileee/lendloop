@@ -10,9 +10,11 @@ import org.junit.jupiter.api.Test;
 
 class ICalendarTest {
 
+	private static final Instant NOW = Instant.parse("2026-12-24T09:05:07.123Z");
+
 	private static String write(String summary) {
 		return ICalendar.write("Due dates", List.of(new ICalendar.Event("loan-1@lendloop.test",
-				LocalDate.of(2026, 12, 31), Instant.parse("2026-12-24T09:05:07.123Z"), summary, "Details")));
+				LocalDate.of(2026, 12, 31), summary, "Details")), NOW);
 	}
 
 	// What a calendar app reads: folded lines joined again.
@@ -25,10 +27,19 @@ class ICalendarTest {
 		assertThat(write("Give “Drill” back to Alex").split("\r\n")).containsExactly(
 				"BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//Lendloop//Due dates//EN", "X-WR-CALNAME:Due dates",
 				"REFRESH-INTERVAL;VALUE=DURATION:PT6H", "X-PUBLISHED-TTL:PT6H",
-				"BEGIN:VEVENT", "UID:loan-1@lendloop.test", "DTSTAMP:20261224T090507Z",
+				"BEGIN:VEVENT", "UID:loan-1@lendloop.test", "DTSTAMP:20261224T090507Z", "LAST-MODIFIED:20261224T090507Z",
 				"DTSTART;VALUE=DATE:20261231", "DTEND;VALUE=DATE:20270101",
 				"SUMMARY:Give “Drill” back to Alex", "DESCRIPTION:Details", "TRANSP:TRANSPARENT", "END:VEVENT",
 				"END:VCALENDAR");
+	}
+
+	// RFC 5545 asks for at least one component; a time zone shows nothing in the calendar.
+	@Test
+	void anEmptyCalendarStillHasAComponent() {
+		assertThat(ICalendar.write("Due dates", List.of(), NOW)).contains("BEGIN:VTIMEZONE\r\nTZID:UTC\r\n"
+				+ "BEGIN:STANDARD\r\nDTSTART:19700101T000000\r\nTZOFFSETFROM:+0000\r\nTZOFFSETTO:+0000\r\n"
+				+ "END:STANDARD\r\nEND:VTIMEZONE\r\nEND:VCALENDAR\r\n");
+		assertThat(write("Drill")).doesNotContain("VTIMEZONE");
 	}
 
 	@Test

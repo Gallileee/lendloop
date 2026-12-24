@@ -7,6 +7,7 @@ import io.github.gallileee.lendloop.user.AppUser;
 import io.github.gallileee.lendloop.user.AppUserRepository;
 import io.github.gallileee.lendloop.web.Messages;
 import java.net.URI;
+import java.time.Clock;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
@@ -17,7 +18,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 // A user's due dates as a calendar that calendar apps subscribe to. Those apps can't log in, so the
 // link itself is the key: 256 random bits, made only when the user asks for it, and dead as soon as
-// they replace it or turn it off.
+// they replace it, turn it off or log out everywhere else (AccountSecurityService).
 @Service
 public class CalendarService {
 
@@ -25,14 +26,16 @@ public class CalendarService {
 	private final LoanService loanService;
 	private final InviteTokens tokens;
 	private final Messages messages;
+	private final Clock clock;
 	private final String baseUrl;
 
 	public CalendarService(AppUserRepository users, LoanService loanService, InviteTokens tokens, Messages messages,
-			@Value("${lendloop.base-url}") String baseUrl) {
+			Clock clock, @Value("${lendloop.base-url}") String baseUrl) {
 		this.users = users;
 		this.loanService = loanService;
 		this.tokens = tokens;
 		this.messages = messages;
+		this.clock = clock;
 		this.baseUrl = baseUrl.replaceAll("/+$", "");
 	}
 
@@ -71,13 +74,13 @@ public class CalendarService {
 			events.add(event(loan, messages.in(locale, "calendar.comesBack", loan.getItem().getName(),
 					loan.getBorrowerDisplayName()), locale));
 		}
-		return ICalendar.write(messages.in(locale, "calendar.name"), events);
+		return ICalendar.write(messages.in(locale, "calendar.name"), events, clock.instant());
 	}
 
 	private ICalendar.Event event(Loan loan, String summary, Locale locale) {
 		// Unique across servers and the same on every fetch, so the event isn't duplicated.
 		String uid = "loan-" + loan.getId() + "@" + URI.create(baseUrl).getHost();
-		return new ICalendar.Event(uid, loan.getDueDate(), loan.getDecidedAt(), summary,
+		return new ICalendar.Event(uid, loan.getDueDate(), summary,
 				messages.in(locale, "calendar.details", baseUrl + "/loans"));
 	}
 }

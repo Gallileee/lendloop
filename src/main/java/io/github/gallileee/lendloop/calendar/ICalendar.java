@@ -17,14 +17,15 @@ final class ICalendar {
 		.withZone(ZoneOffset.UTC);
 	private static final int MAX_LINE_BYTES = 75;
 
-	// changedAt: when the event got its current content.
-	record Event(String uid, LocalDate day, Instant changedAt, String summary, String description) {
+	record Event(String uid, LocalDate day, String summary, String description) {
 	}
 
 	private ICalendar() {
 	}
 
-	static String write(String name, List<Event> events) {
+	// now: every event is stamped with it, so a calendar app takes what it just fetched as newer than
+	// its own copy, also after an item or a person was renamed.
+	static String write(String name, List<Event> events, Instant now) {
 		StringBuilder out = new StringBuilder();
 		line(out, "BEGIN:VCALENDAR");
 		line(out, "VERSION:2.0");
@@ -36,7 +37,8 @@ final class ICalendar {
 		for (Event event : events) {
 			line(out, "BEGIN:VEVENT");
 			line(out, "UID:" + event.uid());
-			line(out, "DTSTAMP:" + MOMENT.format(event.changedAt()));
+			line(out, "DTSTAMP:" + MOMENT.format(now));
+			line(out, "LAST-MODIFIED:" + MOMENT.format(now));
 			line(out, "DTSTART;VALUE=DATE:" + DAY.format(event.day()));
 			line(out, "DTEND;VALUE=DATE:" + DAY.format(event.day().plusDays(1)));
 			line(out, "SUMMARY:" + text(event.summary()));
@@ -44,6 +46,13 @@ final class ICalendar {
 			// Doesn't make the day look busy.
 			line(out, "TRANSP:TRANSPARENT");
 			line(out, "END:VEVENT");
+		}
+		// The format needs at least one component. A time zone is one that shows nothing.
+		if (events.isEmpty()) {
+			for (String part : List.of("BEGIN:VTIMEZONE", "TZID:UTC", "BEGIN:STANDARD", "DTSTART:19700101T000000",
+					"TZOFFSETFROM:+0000", "TZOFFSETTO:+0000", "END:STANDARD", "END:VTIMEZONE")) {
+				line(out, part);
+			}
 		}
 		line(out, "END:VCALENDAR");
 		return out.toString();

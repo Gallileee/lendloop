@@ -10,7 +10,9 @@
 
 Found on the way: since the book covers, the cards on *Loans* had the item's name squeezed beside the details, on a phone one or two letters per line ("Ca-ta-n"). The name is above them again.
 
-Verified: `./mvnw verify` on Java 17: 573 tests, 0 failures, 0 skipped (Docker was running). The packaged jar with `max-lifetime=30000`: two loans saved 76 s after the start, no check errors in the log. Scripted Edge at 1440 and 375 px, English light and Czech dark: making, copying and turning off the link, no overflow. The image starts on Temurin 25.0.5.
+Verified: `./mvnw verify` on Java 17: 577 tests, 0 failures, 0 skipped (Docker was running). The packaged jar with `max-lifetime=30000`: two loans saved 76 s after the start, no check errors in the log. Scripted Edge at 1440 and 375 px, English light and Czech dark: making, copying and turning off the link, no overflow. The image starts on Temurin 25.0.5.
+
+An independent test of the pull request led to: *Log out everywhere else* turning the calendar link off (a password change does not, and Settings says so), events stamped with the time of the fetch so a renamed item updates, `X-Robots-Tag: noindex`, a component in an empty calendar, and long names without spaces wrapping on *Loans* and *My things*.
 
 Not verified: a subscription in Google Calendar, Outlook or Apple Calendar, which needs a server on the internet.
 

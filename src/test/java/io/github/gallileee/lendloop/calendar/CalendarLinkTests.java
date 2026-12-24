@@ -8,6 +8,7 @@ import static org.springframework.security.test.web.servlet.request.SecurityMock
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.redirectedUrl;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.request;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -27,6 +28,8 @@ import io.github.gallileee.lendloop.user.AppUserRepository;
 import io.github.gallileee.lendloop.web.Dates;
 import java.net.URI;
 import java.time.LocalDate;
+import java.time.ZoneOffset;
+import java.time.ZonedDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.Locale;
 import org.junit.jupiter.api.BeforeEach;
@@ -151,6 +154,35 @@ class CalendarLinkTests extends WebTest {
 		users.save(loadedBefore);
 		mvc.perform(get(first)).andExpect(status().isNotFound());
 		fetch(second);
+	}
+
+	@Test
+	void loggingOutEverywhereTurnsTheLinkOffAndAPasswordChangeSaysItDoesNot() throws Exception {
+		String path = linkFor(alex);
+		mvc.perform(get("/settings").with(as(alex)))
+			.andExpect(content().string(containsString("Changing your password doesn&#39;t turn it off.")))
+			.andExpect(content().string(containsString("This also turns off your calendar link.")));
+		mvc.perform(post("/settings/sessions").with(as(alex)).with(csrf())).andExpect(redirectedUrl("/settings"));
+		mvc.perform(get(path)).andExpect(status().isNotFound());
+	}
+
+	// Calendar apps may keep the old text of an event that doesn't say it is newer.
+	@Test
+	void aRenamedItemMakesANewerEvent() throws Exception {
+		String path = linkFor(sam);
+		jdbc.update("update loan set decided_at = timestamp with time zone '2026-01-01 00:00:00+00'");
+		jdbc.update("update item set name = 'Hammer drill' where name = 'Drill'");
+		String fetchedAfter = DateTimeFormatter.ofPattern("yyyyMMdd'T'HHmmss'Z'").format(ZonedDateTime.now(ZoneOffset.UTC));
+		String calendar = fetch(path);
+		assertThat(calendar).contains("Hammer drill");
+		for (String property : new String[] { "DTSTAMP:", "LAST-MODIFIED:" }) {
+			assertThat(calendar.split(property)[1].substring(0, 16)).as(property).isGreaterThanOrEqualTo(fetchedAfter);
+		}
+	}
+
+	@Test
+	void searchEnginesAreToldToStayAway() throws Exception {
+		mvc.perform(get(linkFor(alex))).andExpect(header().string("X-Robots-Tag", "noindex"));
 	}
 
 	@Test

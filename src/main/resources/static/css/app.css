@@ -168,6 +168,8 @@ input:focus-visible, select:focus-visible, textarea:focus-visible, .button:focus
   border-radius: 4px; background: var(--border);
 }
 .item-name { overflow-wrap: anywhere; }
+/* Names have up to 60 characters and may have no space to break at. */
+.item-meta > *, .notice, .alert, .hint { min-width: 0; overflow-wrap: anywhere; }
 .item-meta { display: flex; flex-wrap: wrap; gap: 8px; margin: 6px 0 0; font-size: 0.875rem; }
 .item-description { margin: 8px 0 0; color: var(--muted); overflow-wrap: anywhere; white-space: pre-line; }
 .item-actions { display: flex; gap: 8px; align-items: flex-start; flex-shrink: 0; }
@@ -175,7 +177,7 @@ input:focus-visible, select:focus-visible, textarea:focus-visible, .button:focus
 /* Your own free item in a group has no actions; the empty box would still add the gap below it. */
 .item-actions:not(:has(*)) { display: none; }
 
-.tag, .status { padding: 2px 8px; border-radius: 999px; border: 1px solid var(--border); }
+.tag, .status { padding: 2px 8px; border-radius: 14px; border: 1px solid var(--border); }
 .status-on { color: var(--accent); }
 .status-off { color: var(--muted); }
 
