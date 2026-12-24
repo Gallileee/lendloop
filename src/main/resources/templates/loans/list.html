@@ -18,9 +18,10 @@
     </p>
 
     <!-- Requests for my things: the only section with a decision to make, so it comes first. -->
-    <section th:unless="${#lists.isEmpty(o.incomingRequests)}">
+    <section th:with="moreTime=${o.extensionRequests()}"
+             th:unless="${#lists.isEmpty(o.incomingRequests) and #lists.isEmpty(o.extensionRequests())}">
       <h2 class="section-title"><th:block th:text="#{loans.incoming}">Waiting for your answer</th:block>
-        <span class="count" th:text="${#lists.size(o.incomingRequests)}">1</span></h2>
+        <span class="count" th:text="${#lists.size(o.incomingRequests) + #lists.size(moreTime)}">1</span></h2>
       <ul class="item-list">
         <li th:each="loan : ${o.incomingRequests}" class="card loan">
           <div class="item-main">
@@ -42,6 +43,28 @@
             </form>
           </div>
         </li>
+        <!-- More time for something already lent. The date goes along, so the answer is to what was shown. -->
+        <li th:each="loan : ${moreTime}" class="card loan" th:with="passed=${loan.extensionDueDate.isBefore(today)}">
+          <div class="item-main">
+            <h3 class="item-name"
+                th:text="#{loans.wantsMoreTime(${loan.borrower.displayName}, ${loan.item.name}, ${@dates.local(loan.extensionDueDate)})}">
+              Sam wants to keep Catan until 24 Nov 2026
+            </h3>
+            <p class="item-meta"><span th:replace="~{fragments :: due(${loan}, ${today})}"></span></p>
+            <p th:if="${loan.extensionNote}" class="loan-message" th:text="${loan.extensionNote}">We haven't finished.</p>
+            <p th:if="${passed}" class="hint" th:text="#{loans.extensionPassed}">That date has passed.</p>
+          </div>
+          <div class="loan-actions">
+            <form th:unless="${passed}" th:action="@{/loans/{id}/extension/accept(id=${loan.id})}" method="post">
+              <input type="hidden" name="dueDate" th:value="${loan.extensionDueDate}">
+              <button type="submit" class="button" th:text="#{loans.acceptExtension(${@dates.local(loan.extensionDueDate)})}">Extend to 24 Nov 2026</button>
+            </form>
+            <form th:action="@{/loans/{id}/extension/decline(id=${loan.id})}" method="post">
+              <input type="hidden" name="dueDate" th:value="${loan.extensionDueDate}">
+              <button type="submit" class="button button-secondary" th:text="#{loans.decline}">Decline</button>
+            </form>
+          </div>
+        </li>
       </ul>
     </section>
 
@@ -56,6 +79,7 @@
               <span th:text="#{loans.with(${loan.borrowerDisplayName})}">with Sam</span>
               <span th:if="${loan.outsideApp}" class="tag" th:text="#{loans.notOnLendloop}">Not on Lendloop</span>
               <span th:replace="~{fragments :: due(${loan}, ${today})}"></span>
+              <span th:replace="~{fragments :: moved(${loan})}"></span>
             </p>
           </div>
           <form th:action="@{/loans/{id}/return(id=${loan.id})}" method="post" class="loan-actions">
@@ -75,9 +99,38 @@
             <p class="item-meta">
               <span th:text="#{common.from(${loan.item.owner.displayName})}">from Alex</span>
               <span th:replace="~{fragments :: due(${loan}, ${today})}"></span>
+              <span th:replace="~{fragments :: moved(${loan})}"></span>
             </p>
             <p class="hint" th:text="#{loans.giveBack(${loan.item.owner.displayName})}">
               Give it back to Alex; they'll mark it as returned.</p>
+            <p th:if="${loan.extensionOpen}" class="hint"
+               th:text="#{loans.extensionWaiting(${loan.item.owner.displayName}, ${@dates.local(loan.extensionDueDate)})}">
+              You asked Alex to keep it until 24 Nov 2026. Until they agree, the date stays.</p>
+            <p th:if="${loan.extensionDeclined}" class="hint"
+               th:text="#{loans.extensionDeclined(${loan.item.owner.displayName}, ${@dates.local(loan.extensionDueDate)})}">
+              Alex can't extend it to 24 Nov 2026.</p>
+          </div>
+          <div th:if="${loan.extensionOpen or extensionRanges.containsKey(loan.id)}" class="loan-actions">
+            <form th:if="${loan.extensionOpen}" th:action="@{/loans/{id}/extension/withdraw(id=${loan.id})}" method="post">
+              <button type="submit" class="button button-secondary" th:text="#{loans.withdraw}">Withdraw</button>
+            </form>
+            <details th:if="${!loan.extensionOpen and extensionRanges.containsKey(loan.id)}" class="ask"
+                     th:with="range=${extensionRanges.get(loan.id)}">
+              <summary class="button button-secondary" th:text="#{loans.askMoreTime}">Ask for more time</summary>
+              <form th:action="@{/loans/{id}/extension(id=${loan.id})}" method="post" class="form ask-form">
+                <label><th:block th:text="#{loans.newDueDate}">New return date</th:block>
+                  <input type="date" name="dueDate" required th:value="${range.suggested}"
+                         th:attr="min=${range.min},max=${range.max}">
+                </label>
+                <label><th:block th:text="#{group.ask.message}">Message</th:block>
+                  <span class="muted" th:text="#{common.optional}">(optional)</span>
+                  <textarea name="message" rows="2" maxlength="300"
+                            th:placeholder="#{loans.moreTime.placeholder}"></textarea>
+                </label>
+                <button type="submit" class="button"
+                        th:text="#{group.ask.submit(${loan.item.owner.displayName})}">Ask Alex</button>
+              </form>
+            </details>
           </div>
         </li>
       </ul>

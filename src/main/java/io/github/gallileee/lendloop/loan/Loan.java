@@ -69,6 +69,21 @@ public class Loan {
 	@Column(name = "last_reminder_on")
 	private LocalDate lastReminderOn;
 
+	// The borrower's proposal for a later due date (V24), only while the item is out. Null: none.
+	@Enumerated(EnumType.STRING)
+	@Column(name = "extension_status")
+	private ExtensionStatus extensionStatus;
+
+	@Column(name = "extension_due_date")
+	private LocalDate extensionDueDate;
+
+	@Column(name = "extension_note")
+	private String extensionNote;
+
+	// The date first agreed, if an accepted proposal has moved dueDate since.
+	@Column(name = "original_due_date")
+	private LocalDate originalDueDate;
+
 	// When the owner was emailed about this request (V18); null if they weren't (emails off,
 	// address unconfirmed, mail server down, or a loan from before V18). Written by
 	// RequestEmails with an update query, so it is read-only here.
@@ -141,7 +156,59 @@ public class Loan {
 	public void markReturned(Instant now) {
 		requireStatus(LoanStatus.ACTIVE, "loan.rule.notLentOut");
 		this.returnedAt = now;
+		clearExtension();
 		moveTo(LoanStatus.RETURNED);
+	}
+
+	public void askForExtension(LocalDate newDueDate, String note) {
+		requireStatus(LoanStatus.ACTIVE, "loan.rule.alreadyBack");
+		if (isExtensionOpen()) {
+			throw new LoanRuleException("loan.rule.extensionAsked");
+		}
+		this.extensionStatus = ExtensionStatus.OPEN;
+		this.extensionDueDate = newDueDate;
+		this.extensionNote = note;
+	}
+
+	public void acceptExtension() {
+		requireOpenExtension();
+		if (originalDueDate == null) {
+			this.originalDueDate = dueDate;
+		}
+		this.dueDate = extensionDueDate;
+		clearExtension();
+	}
+
+	public void declineExtension() {
+		requireOpenExtension();
+		this.extensionStatus = ExtensionStatus.DECLINED;
+		this.extensionNote = null;
+	}
+
+	public void withdrawExtension() {
+		requireOpenExtension();
+		clearExtension();
+	}
+
+	public boolean isExtensionOpen() {
+		return extensionStatus == ExtensionStatus.OPEN;
+	}
+
+	public boolean isExtensionDeclined() {
+		return extensionStatus == ExtensionStatus.DECLINED;
+	}
+
+	private void requireOpenExtension() {
+		requireStatus(LoanStatus.ACTIVE, "loan.rule.alreadyBack");
+		if (!isExtensionOpen()) {
+			throw new LoanRuleException("loan.rule.extensionAnswered");
+		}
+	}
+
+	private void clearExtension() {
+		this.extensionStatus = null;
+		this.extensionDueDate = null;
+		this.extensionNote = null;
 	}
 
 	public boolean isOutsideApp() {
@@ -243,6 +310,22 @@ public class Loan {
 
 	public LocalDate getDueDate() {
 		return dueDate;
+	}
+
+	public ExtensionStatus getExtensionStatus() {
+		return extensionStatus;
+	}
+
+	public LocalDate getExtensionDueDate() {
+		return extensionDueDate;
+	}
+
+	public String getExtensionNote() {
+		return extensionNote;
+	}
+
+	public LocalDate getOriginalDueDate() {
+		return originalDueDate;
 	}
 
 	public Instant getRequestedAt() {

@@ -142,7 +142,7 @@ class RequestEmailTests extends WebTest {
 			.contains("Sam would like to borrow “Catan”.\n\nTheir message: “For Friday's game night”\n\n"
 					+ "You can lend it or decline under Loans.")
 			.contains("https://lendloop.test/loans")
-			.contains("You get this because emails about borrow requests and their answers are on.")
+			.contains("You get this because emails about borrow requests, extra time and things you're waiting for are on.")
 			.containsPattern("Stop them: https://lendloop\\.test/unsubscribe\\?user=" + alex.getId()
 					+ "&list=REQUESTS&sig=[A-Za-z0-9_-]{43}\n");
 		assertThat(mail.header("List-Unsubscribe")).contains("list=REQUESTS");
@@ -204,7 +204,7 @@ class RequestEmailTests extends WebTest {
 		assertThat(request.getText()).startsWith("Dobrý den, Alex,")
 			.contains("Sam si od vás chce půjčit „Catan“.\n\nZpráva: „Na páteční hru“\n\n"
 					+ "Půjčit, nebo odmítnout to můžete v sekci Půjčky.")
-			.contains("e-maily o žádostech o půjčení a odpovědích na ně");
+			.contains("e-maily o žádostech o půjčení, prodloužení a věcech, na které čekáte");
 
 		LocalDate due = dates.today().plusDays(7);
 		answer("approve", due);

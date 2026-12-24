@@ -27,6 +27,8 @@ import org.springframework.transaction.event.TransactionalEventListener;
 // the owner never heard the request for sends nothing: it would only confuse. An owner who chose
 // one email a day hears of new requests from RequestDigestJob instead.
 //
+// A borrower's proposal for a later due date and the owner's answer to it go the same way.
+//
 // Runs after the request's transaction has committed (TransactionalEventListener's default
 // phase), so a request that is rolled back (e.g. it lost a race to a unique constraint) never
 // sends an email, and a mail server that is down never undoes the request: the failure is only
@@ -142,7 +144,7 @@ class RequestEmails {
 	// changed again (the email would be out of date), it's a follow-up to a request email the
 	// owner never got, or the recipient turned these emails off or hasn't confirmed their address.
 	private static AppUser recipient(Loan loan, RequestEvent.Kind kind) {
-		if (loan == null || loan.getStatus() != kind.status) {
+		if (loan == null || !kind.isCurrent(loan)) {
 			return null;
 		}
 		if (kind.followsUpOwnerEmail() && !loan.wasOwnerEmailed()) {

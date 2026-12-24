@@ -27,7 +27,7 @@ import org.springframework.test.web.servlet.MockMvc;
 public abstract class WebTest {
 
 	// Children before parents, so foreign keys never block a delete.
-	private static final List<String> TABLES = List.of("loan", "item", "group_member", "app_group",
+	private static final List<String> TABLES = List.of("return_watch", "loan", "item", "group_member", "app_group",
 			"password_reset_token", "email_verification_token", "email_change_token", "app_user");
 
 	@Autowired

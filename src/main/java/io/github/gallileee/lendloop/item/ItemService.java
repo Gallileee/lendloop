@@ -41,6 +41,9 @@ public class ItemService {
 		Item item = getOwned(id, ownerId);
 		item.update(form.getName().trim(), blankToNull(form.getDescription()), form.getCategory(), form.isAvailable());
 		item.setIsbn(Isbn.parse(form.getIsbn()).orElse(null));
+		if (!item.isAvailable()) {
+			items.deleteReturnWatches(id);
+		}
 		return item;
 	}
 
