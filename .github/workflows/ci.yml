@@ -9,8 +9,13 @@ permissions:
   contents: read
 
 jobs:
+  # Java 17 is the oldest version the code supports (java.version in pom.xml); 25 is what the image runs.
   test:
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        java: ["17", "25"]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
@@ -18,7 +23,7 @@ jobs:
       - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880  # v6.3.0
         with:
           distribution: temurin
-          java-version: "17"
+          java-version: ${{ matrix.java }}
           cache: maven
       # GitHub's Ubuntu runners have Docker, so PostgresMigrationTest runs here on real PostgreSQL.
       - name: Build and test
