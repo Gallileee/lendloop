@@ -90,6 +90,9 @@ People keep asking online for an app that tracks what they own, what they want a
   - **One email a day instead of one per request** (`RequestDigestJob`, opt-in on Settings, V20 `request_digest`): an owner who ticks *Send new requests for my things in one email each evening* gets nothing when someone asks, and at 18:00 (`REQUEST_DIGEST_CRON`) one email listing every request that is still open, with each borrower's message ("2 new borrow requests"; a single request gets the usual email). A request withdrawn or answered before the evening isn't listed, and its withdrawal sends nothing. A failed digest is tried again the next evening.
   - Sent once the change is committed (a Spring `@TransactionalEventListener`), so a request that fails never sends an email, and a mail server that is down never undoes the request: the failure is logged, and the request is still on the Loans page.
   - The request's message is put on one line, so it can't fake the email's footer.
+- **Due dates in your calendar** (`CalendarService`, V23 `calendar_token`): Settings makes a secret link that Google Calendar, Outlook or Apple Calendar subscribes to. It holds one all-day event for each thing you've borrowed or lent out, in the language of your emails, and a returned loan disappears.
+  - Calendar apps can't log in, so the link is the key: 256 random bits, made only when you ask. You can replace it or turn it off, and the old one is then a 404 like any wrong link.
+  - Names are escaped as the iCalendar format (RFC 5545) asks, so a line break in one can't add an event.
 - **Settings** (click your name in the top bar): change your name, and turn each kind of email on or off (reminders about things you borrowed; notices about things you lent out, including the reminders for people outside the app; borrow requests and their answers), and choose to get new requests in one email a day. All emails are on by default (the daily email is off), and every email links to this page.
 - **One-click unsubscribe from any email** (RFC 8058), no login needed:
   - Every email has a `List-Unsubscribe` and `List-Unsubscribe-Post: List-Unsubscribe=One-Click` header, so Gmail, Outlook and other mail apps show their own *Unsubscribe* button. The same link is in the footer: "Stop them: …".
@@ -109,7 +112,7 @@ People keep asking online for an app that tracks what they own, what they want a
 
 | Part | Choice | Why |
 |---|---|---|
-| Language | Java 17 | Runs on the JDK most university machines have; Spring Boot 4 supports it |
+| Language | Java 17 or newer | The code is compiled for 17, the JDK most university machines have; the Docker image runs on 25 LTS, and CI tests both |
 | Framework | Spring Boot 4.1 (Web MVC, Security, Data JPA, Validation) | The most common Java backend stack in job listings |
 | Views | Thymeleaf, plain CSS | Server-rendered HTML: no build step, forms and CSRF protection work out of the box |
 | Database | H2 (local default), PostgreSQL (production, CI) | Zero setup locally; the same Flyway migrations run on both |
@@ -202,6 +205,8 @@ The HTTP tests extend `WebTest`. It deliberately has **no test transaction**: ea
 - `LoginRateLimitTests`: the limits over HTTP: the 5th wrong password pauses the email (even the right password, from any IP), unknown emails are paused the same way, a success forgets typos, one IP guessing at 30 accounts is paused, the login page explains the pause, and a missing CSRF token is still rejected first and not counted.
 - `EmailLanguageTests`: sign-up on a Czech page stores Czech and sends a Czech confirmation (an English page, English), Settings shows and changes the email language (and keeps it when the field is missing), an unsupported language is refused, and a password reset email follows the account's language. `LoanReminderTests` checks Czech reminders, both languages for one overdue loan, "před 1 dnem" / "před 8 dny", and the owner's Czech reminders for outside loans.
 - `SettingsTests`: the Settings page needs a login, shows all emails on for a new account, saves the name and unticked boxes (the request emails off and on again, and kept when an older page doesn't send the box), refreshes the name in the session, and refuses a blank name.
+- `CalendarLinkTests` and `ICalendarTest`: what each side of a loan sees in the calendar, a returned loan leaving it, the language, replaced, turned-off and guessed links, login and CSRF for changing the link, an old settings save not bringing a replaced link back; escaping, line breaks in names, and folding long lines between characters.
+- `ClosedMigrationConnectionTest`: loans can still be saved on H2 after the connection that ran the migrations is closed (V22).
 - `LoanConstraintTests`: the database refuses two active loans for one item and duplicate open requests.
 - `ItemFilterTest`: turning query parameters into a filter (trimming, cutting, unknown categories ignored) and escaping `%`, `_` and `\` for LIKE, with the text folded like the items' (no Spring).
 - `SearchTextTest`: folding case and accents (Czech, French, Polish, German, Danish, Turkish dotted I, input typed as letter + combining mark), name and description kept apart, the worst case still fitting the column, and items keeping their search text in step on edit (no Spring).
@@ -231,6 +236,7 @@ src/main/java/io/github/gallileee/lendloop/
   book/       ISBN parsing and validation, Open Library lookup (BookLookup, OpenLibraryClient), cover links (BookCovers)
   group/      groups, membership, invite tokens, join flow
   loan/       loans: state machine (Loan), rules (LoanService), pages, reminder job and emails
+  calendar/   the calendar link: iCalendar file of due dates (CalendarService, ICalendar)
   web/        home redirect, login page, top bar data, date formatting, page language
 src/main/resources/
   db/migration/   Flyway SQL migrations
@@ -254,7 +260,7 @@ The code is organised by feature (`user`, `item`) rather than by layer, so every
 - The daily request email goes out at one hour for everyone (server time); there is no per-person hour. An owner who turns it off while requests are waiting isn't emailed about those (they are still on the Loans page).
 - Deleting an account takes its requests off other people's Loans pages. Open requests are announced by email only (an in-app notice would have to keep the name of someone who asked to be erased), so a person who isn't emailed (emails off or address unconfirmed, or an owner never emailed about the request) just sees it gone. A failed email isn't retried, and one still waiting when the app stops is lost.
 - A returned loan of a deleted account keeps its dates, so an owner who remembers who had the drill in May still knows. Emails already sent and database backups keep the name too, and so do log lines written before V21 or by an app without a mail server (it logs whole emails). Loans of accounts deleted before V21 are gone.
-- On a new H2 database (local runs), saving a loan fails once the app has been up for about 30 minutes, until it is restarted: H2 checks `status in (...)` with the connection that ran the migration, and the pool closes that one after 30 minutes. PostgreSQL isn't affected.
+- Anyone who has a calendar link can read it until it is replaced or turned off; changing the password doesn't do that. The calendar app decides how often it looks for changes (it is asked for every 6 hours, but some take a day), and it can only reach a server that is on the internet.
 - "Today", due dates and the days in an item's history use the server's time zone. "Late" is counted to the moment the owner clicks *It's back*, so an owner who clicks late makes the borrower look late.
 - Only the owner can mark a loan as returned. If they forget, it stays lent out.
 - A borrower outside the app is just a name, with no contact details, so their reminders go to the owner. Earlier names are suggested and a name typed in different case is merged, but a typo ("Granma") is still a new person.
@@ -278,7 +284,7 @@ The code is organised by feature (`user`, `item`) rather than by layer, so every
 1. ~~Accounts and your own items~~ (done)
 2. ~~**Groups and loans:** invite links, membership; ask to borrow, lend with a due date or decline, withdraw, mark returned~~ (done)
 3. **Reminders and more:** ~~a daily job emails borrowers about due and overdue loans (Mailpit locally)~~ (done); ~~email settings and an overdue notice for the owner~~ (done); ~~record a loan to someone outside the app~~ (done); ~~fill in book details from an ISBN via Open Library~~ (done); ~~search and filter on the group page~~ (done); ~~one-click unsubscribe from emails (RFC 8058)~~ (done); ~~failed-login limits~~ (done); ~~password reset by email~~ (done); ~~change password, log out other sessions~~ (done); ~~email confirmation at sign-up~~ (done); ~~group management: rename, remove members, hand over, delete~~ (done); ~~Czech translation of all pages~~ (done); ~~Czech emails~~ (done); ~~accent-insensitive search~~ (done); ~~book covers (opt-in)~~ (done); ~~change email~~ (done); ~~delete unused unconfirmed accounts~~ (done); ~~borrow requests and answers by email~~ (done); ~~withdrawals by email~~ (done); ~~close requests when people stop sharing a group~~ (done); ~~lapsed requests by email~~ (done); ~~new requests in one email a day (opt-in)~~ (done); ~~ready to deploy: container image, prod profile, Render Blueprint~~ (done); ~~delete your own account~~ (done); ~~keep returned loans when a borrower deletes their account~~ (done); ~~an item's loan history~~ (done); a live instance next.
-4. Later: photos, installable PWA, iCal feed of due dates.
+4. Later: photos, installable PWA. ~~iCal feed of due dates~~ (done)
 
 The detailed progress log is in [PROGRESS.md](PROGRESS.md).
 

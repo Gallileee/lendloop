@@ -1,5 +1,6 @@
 package io.github.gallileee.lendloop.user;
 
+import io.github.gallileee.lendloop.calendar.CalendarService;
 import io.github.gallileee.lendloop.security.AccountDeletionService;
 import io.github.gallileee.lendloop.security.ChangeEmailForm;
 import io.github.gallileee.lendloop.security.ChangePasswordForm;
@@ -17,12 +18,14 @@ public class SettingsPage {
 	private final SettingsService settingsService;
 	private final EmailChangeService emailChanges;
 	private final AccountDeletionService accountDeletion;
+	private final CalendarService calendars;
 
 	public SettingsPage(SettingsService settingsService, EmailChangeService emailChanges,
-			AccountDeletionService accountDeletion) {
+			AccountDeletionService accountDeletion, CalendarService calendars) {
 		this.settingsService = settingsService;
 		this.emailChanges = emailChanges;
 		this.accountDeletion = accountDeletion;
+		this.calendars = calendars;
 	}
 
 	public void prepare(Long userId, Model model) {
@@ -39,6 +42,7 @@ public class SettingsPage {
 			model.addAttribute("deleteForm", new DeleteAccountForm());
 		}
 		model.addAttribute("deletionBlockers", accountDeletion.blockers(userId));
+		model.addAttribute("calendarLink", calendars.linkOf(userId).orElse(null));
 		model.addAttribute("pendingEmail", emailChanges.pendingFor(userId).orElse(null));
 	}
 }

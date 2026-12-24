@@ -32,6 +32,16 @@ public interface AppUserRepository extends JpaRepository<AppUser, Long> {
 	// Whether to show book covers to this user (Settings, off by default).
 	boolean existsByIdAndShowBookCoversTrue(Long id);
 
+	// The secret part of the user's calendar link (CalendarService), if they have one.
+	@Query("select u.calendarToken from AppUser u where u.id = :id and u.calendarToken is not null")
+	Optional<String> findCalendarToken(Long id);
+
+	Optional<AppUser> findByCalendarToken(String calendarToken);
+
+	@Modifying
+	@Query("update AppUser u set u.calendarToken = :token where u.id = :id")
+	void setCalendarToken(Long id, String token);
+
 	// An account UnconfirmedAccountCleanup may delete: the address was never confirmed, and the
 	// account holds nothing anyone would miss (no items, no groups, never borrowed anything).
 	String UNUSED_AND_UNCONFIRMED = """

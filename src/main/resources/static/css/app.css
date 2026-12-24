@@ -224,6 +224,8 @@ section + section, .card + section, section + .card { margin-top: 24px; }
 
 .invite { margin: 16px 0; }
 .invite h2 { margin-bottom: 4px; }
+.link-actions { display: flex; flex-wrap: wrap; gap: 4px 20px; }
+.link-actions form { margin: 0; }
 .invite-row { display: flex; gap: 8px; margin: 12px 0; }
 .invite-row input { font-family: ui-monospace, "Cascadia Mono", Consolas, monospace; font-size: 0.875rem; }
 .invite form { margin: 0; }
@@ -288,6 +290,9 @@ a.status { text-decoration: none; }
   white-space: pre-line;
   overflow-wrap: anywhere;
 }
+/* No cover here, so the name goes above the details instead of beside them. */
+.loan .item-main { display: block; }
+.loan .item-main + .loan-actions { margin-top: 12px; }
 .loan-actions { display: flex; gap: 8px; align-items: flex-end; flex-shrink: 0; flex-wrap: wrap; margin: 0; }
 .loan-actions form { margin: 0; }
 .approve-form { display: flex; gap: 8px; align-items: flex-end; }

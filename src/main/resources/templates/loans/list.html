@@ -83,6 +83,10 @@
       </ul>
     </section>
 
+    <p class="muted" th:unless="${#lists.isEmpty(o.lentOut) and #lists.isEmpty(o.borrowed)}">
+      <a th:href="@{/settings#calendar}" th:text="#{loans.calendar}">See these dates in your calendar</a>
+    </p>
+
     <section th:unless="${#lists.isEmpty(o.myRequests)}">
       <h2 class="section-title"><th:block th:text="#{loans.myRequests}">Your requests</th:block>
         <span class="count" th:text="${#lists.size(o.myRequests)}">1</span></h2>

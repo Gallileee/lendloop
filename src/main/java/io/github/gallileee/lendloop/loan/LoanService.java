@@ -71,6 +71,10 @@ public class LoanService {
 			List<Loan> myRequests, List<Loan> history) {
 	}
 
+	// Everything that has a due date now, from the point of view of one user.
+	public record Active(List<Loan> borrowed, List<Loan> lentOut) {
+	}
+
 	// One page of an item's loans; pages count from 1, also when there are no loans.
 	public record ItemHistory(Item item, List<Loan> loans, long total, int page, int pages) {
 	}
@@ -220,6 +224,12 @@ public class LoanService {
 				loans.findForBorrower(userId, EnumSet.of(LoanStatus.ACTIVE)),
 				loans.findForBorrower(userId, EnumSet.of(LoanStatus.REQUESTED)),
 				loans.findRecentClosed(userId, CLOSED));
+	}
+
+	@Transactional(readOnly = true)
+	public Active activeOf(Long userId) {
+		return new Active(loans.findForBorrower(userId, EnumSet.of(LoanStatus.ACTIVE)),
+				loans.findForOwner(userId, EnumSet.of(LoanStatus.ACTIVE)));
 	}
 
 	// Who had this item and when, for its owner only: someone else's item is "not found", like one

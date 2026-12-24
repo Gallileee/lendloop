@@ -1,5 +1,19 @@
 # Progress log
 
+## 2026-12-24: Milestone 3ak, due dates in your calendar, Java 25, and the H2 bug from 3ah
+
+**H2.** On a freshly migrated H2 database, no loan could be saved after about 30 minutes. H2 turns `status in (...)` in a check into a set that compares values with the connection that created the check (`ConditionInConstantSet`), and Hikari closes that connection after `max-lifetime`. V22 writes the two checks as `status = any (array[...])`, which keeps no connection. PostgreSQL stores both spellings the same way. V3, V6 and V19 stay as they are, since applied migrations can't change. New checks shouldn't use `in (...)`.
+
+**Java.** Both Docker stages are on Java 25 LTS, pinned by digest, with Maven 3.10.2 in the image and in the wrapper. `java.version` stays 17, because that is the JDK on the development machine and nothing in the code needs more; CI runs the tests on 17 and 25. This covers what Dependabot's #56 and #57 ask for, except that #56 would build on Java 27, which isn't an LTS release.
+
+**Calendar.** Settings makes a secret link to an iCalendar file with the user's active loans. Plan and decisions: `docs/plans/2026-12-24-calendar-link.md`.
+
+Found on the way: since the book covers, the cards on *Loans* had the item's name squeezed beside the details, on a phone one or two letters per line ("Ca-ta-n"). The name is above them again.
+
+Verified: `./mvnw verify` on Java 17: 573 tests, 0 failures, 0 skipped (Docker was running). The packaged jar with `max-lifetime=30000`: two loans saved 76 s after the start, no check errors in the log. Scripted Edge at 1440 and 375 px, English light and Czech dark: making, copying and turning off the link, no overflow. The image starts on Temurin 25.0.5.
+
+Not verified: a subscription in Google Calendar, Outlook or Apple Calendar, which needs a server on the internet.
+
 ## 2026-12-22: Milestone 3aj, the image build no longer downloads Maven
 
 Why: the build stage ran `mvnw`, which downloads Maven from Maven Central every time. On 2026-12-20 that download failed (`wget: Failed to fetch apache-maven-...-bin.tar.gz`) and took the `container` job on `main` down with it, with nothing wrong in the code.

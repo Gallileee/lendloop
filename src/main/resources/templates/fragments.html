@@ -64,5 +64,27 @@
     <span th:unless="${loan.isOverdueOn(today)}" class="status"
           th:text="#{loan.due(${@dates.local(loan.dueDate)})}">Due 17 Nov 2026</span>
   </th:block>
+
+  <script th:fragment="confirm-and-copy">
+    document.querySelectorAll("form[data-confirm]").forEach((form) =>
+      form.addEventListener("submit", (e) => {
+        if (!confirm(form.dataset.confirm)) e.preventDefault()
+      })
+    )
+    // Copies a link (invite, calendar); if the clipboard isn't available, selects it for a manual copy.
+    document.querySelectorAll("[data-copy]").forEach((button) =>
+      button.addEventListener("click", async () => {
+        const input = document.getElementById(button.dataset.copy)
+        const label = button.textContent
+        try {
+          await navigator.clipboard.writeText(input.value)
+          button.textContent = button.dataset.copied
+          setTimeout(() => (button.textContent = label), 2000)
+        } catch {
+          input.select()
+        }
+      })
+    )
+  </script>
 </body>
 </html>

@@ -3,6 +3,7 @@ package io.github.gallileee.lendloop;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import io.github.gallileee.lendloop.calendar.CalendarService;
 import io.github.gallileee.lendloop.group.AppGroup;
 import io.github.gallileee.lendloop.group.GroupForm;
 import io.github.gallileee.lendloop.group.GroupService;
@@ -88,6 +89,20 @@ class PostgresMigrationTest {
 
 	// Password reset tokens: the delete queries and the insert, on PostgreSQL. (Without a mail
 	// server the email only goes to the log.)
+	@Autowired
+	CalendarService calendars;
+
+	@Test
+	void aCalendarLinkCanBeMadeReplacedAndTurnedOff() {
+		AppUser user = users.save(new AppUser("calendar@example.com", "Cal", "{noop}x"));
+		assertThat(calendars.linkOf(user.getId())).isEmpty();
+		calendars.makeLink(user.getId());
+		String token = calendars.linkOf(user.getId()).orElseThrow().replaceAll(".*/|\\.ics$", "");
+		assertThat(calendars.calendarFor(token)).hasValueSatisfying(c -> assertThat(c).startsWith("BEGIN:VCALENDAR"));
+		calendars.turnOff(user.getId());
+		assertThat(calendars.calendarFor(token)).isEmpty();
+	}
+
 	@Test
 	void passwordResetTokensWorkOnPostgres() {
 		users.save(new AppUser("pg-reset@example.com", "Reset", "{noop}irrelevant"));
