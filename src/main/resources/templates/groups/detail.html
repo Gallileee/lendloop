@@ -75,7 +75,7 @@
       <ul th:unless="${#lists.isEmpty(page.items)}" class="item-list">
         <li th:each="item : ${page.items}" class="card item">
           <div class="item-main">
-            <img th:replace="~{fragments :: cover(${item})}">
+            <th:block th:replace="~{fragments :: picture(${item})}"></th:block>
             <div class="item-text">
             <h3 class="item-name" th:text="${item.name}">Catan</h3>
             <p class="item-meta">

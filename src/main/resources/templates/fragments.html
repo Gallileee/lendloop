@@ -58,6 +58,15 @@
            loading="lazy" referrerpolicy="no-referrer">
     </th:block>
   </th:block>
+  <!-- An item's own photo, which opens in full size, or else its book cover. -->
+  <th:block th:fragment="picture(item)">
+    <a th:if="${item.photoVersion}" class="item-photo"
+       th:href="@{/items/{id}/photo/{version}(id=${item.id},version=${item.photoVersion})}">
+      <img th:src="@{/items/{id}/thumbnail/{version}(id=${item.id},version=${item.photoVersion})}"
+           th:alt="#{item.photo.alt(${item.name})}" width="84" height="84" loading="lazy">
+    </a>
+    <img th:unless="${item.photoVersion}" th:replace="~{fragments :: cover(${item})}">
+  </th:block>
   <th:block th:fragment="due(loan, today)">
     <span th:if="${loan.isOverdueOn(today)}" class="status status-late"
           th:text="#{loan.overdueSince(${@dates.local(loan.dueDate)})}">Overdue since 1 Nov 2026</span>

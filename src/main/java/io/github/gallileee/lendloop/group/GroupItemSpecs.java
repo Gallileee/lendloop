@@ -15,7 +15,7 @@ import org.springframework.data.jpa.domain.Specification;
 // empty search box adds no "or :q is null" condition (those untyped null parameters are what
 // PostgreSQL tends to reject). Lives in the group package because it needs both Item and Loan,
 // and the loan package already depends on the item package.
-final class GroupItemSpecs {
+public final class GroupItemSpecs {
 
 	private GroupItemSpecs() {
 	}
@@ -41,7 +41,8 @@ final class GroupItemSpecs {
 		};
 	}
 
-	static Specification<Item> matching(ItemFilter filter) {
+	// Also what My things searches with (MyThingsSpecs).
+	public static Specification<Item> matching(ItemFilter filter) {
 		return (item, query, cb) -> {
 			List<Predicate> parts = new ArrayList<>();
 			if (!filter.text().isEmpty()) {

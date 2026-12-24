@@ -12,16 +12,50 @@
     <p th:if="${message}" class="notice" role="status" th:text="${message}">Added.</p>
     <p th:if="${error}" class="alert" role="alert" th:text="${error}">It's lent out right now.</p>
 
-    <section th:if="${#lists.isEmpty(items)}" class="card empty">
+    <section th:if="${things.total == 0}" class="card empty">
       <h2 th:text="#{items.empty.title}">Nothing here yet</h2>
       <p th:text="#{items.empty.text}">Add the things you'd lend to friends: books, tools, board games, a tent.</p>
       <a class="button" th:href="@{/items/new}" th:text="#{items.empty.add}">Add your first item</a>
     </section>
 
+    <!-- GET, so a search can be bookmarked and reloaded safely. -->
+    <form th:if="${things.total > 0}" th:action="@{/items}" method="get" class="filter filter-things" role="search"
+          th:attr="aria-label=#{items.search.label}">
+      <label class="filter-text"><th:block th:text="#{group.search.text}">Search</th:block>
+        <input type="search" name="q" th:value="${things.filter.what.text}" maxlength="100"
+               th:placeholder="#{group.search.placeholder}" autocomplete="off">
+      </label>
+      <label><th:block th:text="#{itemForm.category}">Category</th:block>
+        <select name="category">
+          <option value="" th:text="#{group.search.anyCategory}">Any</option>
+          <option th:each="c : ${categories}" th:value="${c.name()}" th:text="#{${c.messageCode}}"
+                  th:selected="${c.name() == things.filter.what.categoryName()}">Book</option>
+        </select>
+      </label>
+      <label><th:block th:text="#{items.state}">State</th:block>
+        <select name="state">
+          <option value="" th:text="#{items.state.any}">Any</option>
+          <option th:each="s : ${states}" th:value="${s.name()}" th:text="#{${s.messageCode}}"
+                  th:selected="${s == things.filter.state}">Lent out</option>
+        </select>
+      </label>
+      <div class="filter-actions">
+        <button type="submit" class="button" th:text="#{group.search.submit}">Search</button>
+        <a th:if="${things.filter.active}" class="button button-secondary" th:href="@{/items}"
+           th:text="#{group.search.clear}">Clear</a>
+      </div>
+    </form>
+    <p th:if="${things.filter.active and things.matching > 0}" class="hint muted" role="status"
+       th:text="#{items.search.found(${things.matching}, ${things.total})}">2 of 9 things</p>
+    <p th:if="${things.total > 0 and things.matching == 0}" class="card empty muted" role="status">
+      <th:block th:text="#{group.search.noMatch}">Nothing matches your search.</th:block>
+      <a th:href="@{/items}" th:text="#{group.search.showAll}">Show everything</a>
+    </p>
+
     <ul th:unless="${#lists.isEmpty(items)}" class="item-list">
       <li th:each="item : ${items}" class="card item">
         <div class="item-main">
-          <img th:replace="~{fragments :: cover(${item})}">
+          <th:block th:replace="~{fragments :: picture(${item})}"></th:block>
           <div class="item-text">
           <h2 class="item-name" th:text="${item.name}">Catan</h2>
           <p class="item-meta">
@@ -68,6 +102,16 @@
         </div>
       </li>
     </ul>
+    <nav th:if="${things.pages > 1}" class="pager" th:aria-label="#{items.pager}"
+         th:with="f=${things.filter}">
+      <a th:if="${things.page > 1}" class="button button-secondary" rel="prev"
+         th:href="@{/items(q=${f.what.text},category=${f.what.categoryName()},state=${f.stateName()},page=${things.page - 1})}"
+         th:text="#{items.pager.previous}">Previous</a>
+      <span class="muted" th:text="#{history.pageOf(${things.page}, ${things.pages})}">Page 2 of 3</span>
+      <a th:if="${things.page < things.pages}" class="button button-secondary" rel="next"
+         th:href="@{/items(q=${f.what.text},category=${f.what.categoryName()},state=${f.stateName()},page=${things.page + 1})}"
+         th:text="#{items.pager.next}">Next</a>
+    </nav>
     <!-- People you lent to before, offered while typing in any Lend form. -->
     <datalist id="outsider-names">
       <option th:each="name : ${outsiderNames}" th:value="${name}"></option>

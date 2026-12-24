@@ -16,6 +16,8 @@ import io.github.gallileee.lendloop.loan.LoanRepository;
 import io.github.gallileee.lendloop.loan.LoanRuleException;
 import io.github.gallileee.lendloop.loan.LoanService;
 import io.github.gallileee.lendloop.loan.LoanStatus;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.List;
@@ -34,6 +36,8 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.DriverManagerDataSource;
 import org.springframework.transaction.support.TransactionTemplate;
 import io.github.gallileee.lendloop.item.ItemService;
+import io.github.gallileee.lendloop.item.MyThingsFilter;
+import io.github.gallileee.lendloop.item.PhotoConverter;
 import io.github.gallileee.lendloop.user.AppUser;
 import io.github.gallileee.lendloop.user.AppUserRepository;
 import org.junit.jupiter.api.Test;
@@ -56,6 +60,9 @@ class PostgresMigrationTest {
 
 	@Autowired
 	ItemService itemService;
+
+	@Autowired
+	PhotoConverter photoConverter;
 
 	@Autowired
 	GroupService groupService;
@@ -382,6 +389,33 @@ class PostgresMigrationTest {
 		assertThat(groupService.page(group.getId(), owner.getId(), ItemFilter.parse("978-0-441-01359-3", null, null))
 			.items()).isEmpty();
 		assertThat(groupService.membershipsOf(friend.getId())).hasSize(1);
+	}
+
+	// Photos (V25, bytea) and the search on My things: the page, its count and "not exists".
+	@Test
+	void photosAndMyThingsWorkOnPostgres() throws Exception {
+		AppUser owner = users.save(new AppUser("pg-photo@example.com", "Photo", "{noop}secret"));
+		ItemForm form = new ItemForm();
+		form.setName("Stan");
+		form.setCategory(Category.OUTDOOR);
+		byte[] png = Files.readAllBytes(Path.of("docs/screenshots/demo-login-375.png"));
+		Item tent = itemService.create(owner.getId(), form, photoConverter.convert(png));
+		assertThat(photoSize(tent)).isPositive();
+		itemService.update(tent.getId(), owner.getId(), form, photoConverter.convert(png));
+		assertThat(photoSize(tent)).isPositive();
+
+		assertThat(itemService.search(owner.getId(), MyThingsFilter.parse("stany", "OUTDOOR", "FREE"), 1).items())
+			.extracting(Item::getName).containsExactly("Stan");
+		assertThat(itemService.search(owner.getId(), MyThingsFilter.parse(null, null, "LENT"), 5).matching()).isZero();
+		assertThat(itemService.search(owner.getId(), MyThingsFilter.NONE, 1).items()).hasSize(1);
+
+		assertThat(accountDeletion.delete(owner.getId(), "secret", "192.0.2.1"))
+			.isEqualTo(AccountDeletionService.Result.DELETED);
+		assertThat(jdbc.queryForObject("select count(*) from item_photo", Integer.class)).isZero();
+	}
+
+	private Integer photoSize(Item item) {
+		return jdbc.queryForObject("select length(picture) from item_photo where item_id = ?", Integer.class, item.getId());
 	}
 
 	@Test

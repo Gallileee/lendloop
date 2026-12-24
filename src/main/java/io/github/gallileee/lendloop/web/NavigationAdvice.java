@@ -6,6 +6,7 @@ import io.github.gallileee.lendloop.security.UnconfirmedAccountCleanup;
 import io.github.gallileee.lendloop.user.AppUserRepository;
 import jakarta.servlet.http.HttpServletRequest;
 import java.time.LocalDate;
+import java.util.regex.Pattern;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.ControllerAdvice;
 import org.springframework.web.bind.annotation.ModelAttribute;
@@ -16,6 +17,8 @@ import org.springframework.web.bind.annotation.ModelAttribute;
 // Also whether the user wants book covers.
 @ControllerAdvice
 public class NavigationAdvice {
+
+	private static final Pattern PHOTO = Pattern.compile("/items/[^/]+/(photo|thumbnail)/");
 
 	private final LoanService loanService;
 	private final AppUserRepository users;
@@ -45,10 +48,10 @@ public class NavigationAdvice {
 		return "";
 	}
 
-	// One count query per page view. Skipped for POSTs, which only redirect.
+	// One count query per page view (isPage).
 	@ModelAttribute("openRequests")
 	long openRequests(@AuthenticationPrincipal AppUserDetails me, HttpServletRequest request) {
-		if (me == null || !"GET".equals(request.getMethod())) {
+		if (me == null || !isPage(request)) {
 			return 0;
 		}
 		return loanService.openRequestsFor(me.id());
@@ -57,13 +60,13 @@ public class NavigationAdvice {
 	// Read from the database, not the session: the link may have been opened in another browser.
 	@ModelAttribute("emailUnconfirmed")
 	boolean emailUnconfirmed(@AuthenticationPrincipal AppUserDetails me, HttpServletRequest request) {
-		return me != null && "GET".equals(request.getMethod()) && users.existsByIdAndEmailVerifiedAtIsNull(me.id());
+		return me != null && isPage(request) && users.existsByIdAndEmailVerifiedAtIsNull(me.id());
 	}
 
 	// Set only for an account that was warned and would still be deleted (unconfirmed, unused).
 	@ModelAttribute("deletionDate")
 	LocalDate deletionDate(@AuthenticationPrincipal AppUserDetails me, HttpServletRequest request) {
-		if (me == null || !"GET".equals(request.getMethod())) {
+		if (me == null || !isPage(request)) {
 			return null;
 		}
 		return cleanup.deletionDateOf(me.id()).orElse(null);
@@ -74,8 +77,14 @@ public class NavigationAdvice {
 	@ModelAttribute("showCovers")
 	boolean showCovers(@AuthenticationPrincipal AppUserDetails me, HttpServletRequest request) {
 		String section = section(request);
-		return me != null && "GET".equals(request.getMethod())
+		return me != null && isPage(request)
 				&& (section.equals("items") || section.equals("groups"))
 				&& users.existsByIdAndShowBookCoversTrue(me.id());
+	}
+
+	// Not for POSTs, which only redirect, and not for photos: a page can have dozens of them, and each
+	// would run all these queries for nothing.
+	private static boolean isPage(HttpServletRequest request) {
+		return "GET".equals(request.getMethod()) && !PHOTO.matcher(request.getRequestURI()).find();
 	}
 }

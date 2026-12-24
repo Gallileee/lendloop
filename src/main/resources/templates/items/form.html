@@ -1,13 +1,13 @@
 <!DOCTYPE html>
 <html lang="en" th:lang="${#locale.language}" xmlns:th="http://www.thymeleaf.org">
-<head th:replace="~{fragments :: head(${itemId} ? #{itemForm.edit} : #{itemForm.add})}"></head>
+<head th:replace="~{fragments :: head(${item} ? #{itemForm.edit} : #{itemForm.add})}"></head>
 <body>
   <header th:replace="~{fragments :: topbar}"></header>
   <main class="narrow">
-    <h1 th:text="${itemId} ? #{itemForm.edit} : #{itemForm.add}">Add item</h1>
+    <h1 th:text="${item} ? #{itemForm.edit} : #{itemForm.add}">Add item</h1>
 
     <!-- Fills the form below from Open Library. A GET form: it only reads, nothing is saved. -->
-    <form th:unless="${itemId}" th:action="@{/items/new}" method="get" class="card form lookup" role="search">
+    <form th:unless="${item}" th:action="@{/items/new}" method="get" class="card form lookup" role="search">
       <div class="lookup-field">
         <label for="isbn-lookup" th:text="#{itemForm.lookup.label}">Adding a book? Look it up by ISBN</label>
         <div class="lookup-row">
@@ -23,8 +23,8 @@
       <p th:if="${lookupError}" class="alert" role="alert" th:text="#{${lookupError}}">Not found.</p>
     </form>
 
-    <form th:action="${itemId} ? @{/items/{id}(id=${itemId})} : @{/items}" th:object="${form}"
-          method="post" class="card form" novalidate>
+    <form th:action="${item} ? @{/items/{id}(id=${item.id})} : @{/items}" th:object="${form}"
+          method="post" enctype="multipart/form-data" class="card form" novalidate>
       <label><th:block th:text="#{itemForm.name}">Name</th:block>
         <input type="text" th:field="*{name}" maxlength="100" required autofocus
                th:attr="aria-invalid=${#fields.hasErrors('name')}">
@@ -49,16 +49,47 @@
                th:attr="aria-invalid=${#fields.hasErrors('isbn')}">
         <span class="field-error" th:if="${#fields.hasErrors('isbn')}" th:errors="*{isbn}"></span>
       </label>
+      <div class="photo-field">
+        <img th:if="${item != null and item.photoVersion != null}" class="item-photo" width="84" height="84"
+             th:src="@{/items/{id}/thumbnail/{version}(id=${item.id},version=${item.photoVersion})}"
+             th:alt="#{item.photo.alt(${item.name})}">
+        <!-- With several lines of text in the field, a label around it all would read them all out. -->
+        <div class="photo-inputs">
+          <label for="photo"><th:block th:text="#{itemForm.photo}">Photo</th:block>
+            <span class="muted" th:text="#{common.optional}">(optional)</span></label>
+          <input type="file" th:field="*{photo}" accept="image/jpeg,image/png"
+                 th:attr="aria-invalid=${photoTooLarge == true or #fields.hasErrors('photo')},data-max-bytes=${maxPhotoBytes}"
+                 aria-describedby="photo-hint photo-error">
+          <span id="photo-hint" class="hint" th:text="#{itemForm.photo.hint}">JPEG or PNG, up to 10 MB.</span>
+          <span id="photo-error" class="field-error" role="alert"><th:block
+                th:if="${#fields.hasErrors('photo')}" th:errors="*{photo}"></th:block><th:block
+                th:if="${photoTooLarge}" th:text="#{validation.photo.bytes}">Too large.</th:block></span>
+          <label th:if="${item != null and item.photoVersion != null}" class="checkbox">
+            <input type="checkbox" th:field="*{removePhoto}">
+            <th:block th:text="#{itemForm.photo.remove}">Remove the photo</th:block>
+          </label>
+        </div>
+      </div>
       <label class="checkbox">
         <input type="checkbox" th:field="*{available}">
         <th:block th:text="#{itemForm.available}">Friends can ask to borrow it</th:block>
       </label>
       <div class="form-actions">
-        <button type="submit" class="button" th:text="${itemId} ? #{common.save} : #{itemForm.add}">Add item</button>
+        <button type="submit" class="button" th:text="${item} ? #{common.save} : #{itemForm.add}">Add item</button>
         <a class="button button-secondary" th:href="@{/items}" th:text="#{common.cancel}">Cancel</a>
       </div>
     </form>
   </main>
+  <script th:inline="javascript">
+    // Says at once that a file is too large, instead of after uploading it. The server checks too.
+    const photo = document.getElementById("photo")
+    photo.addEventListener("change", () => {
+      const tooLarge = photo.files.length > 0 && photo.files[0].size > Number(photo.dataset.maxBytes)
+      document.getElementById("photo-error").textContent = tooLarge ? [[#{validation.photo.bytes}]] : ""
+      photo.setAttribute("aria-invalid", tooLarge)
+      if (tooLarge) photo.value = ""
+    })
+  </script>
   <footer th:replace="~{fragments :: footer}"></footer>
 </body>
 </html>
