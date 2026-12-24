@@ -4,6 +4,7 @@ import io.github.gallileee.lendloop.book.ValidIsbn;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
+import org.springframework.web.multipart.MultipartFile;
 
 // The add / edit item form. Mutable with setters because Spring MVC binds form fields that way.
 public class ItemForm {
@@ -24,6 +25,12 @@ public class ItemForm {
 	@ValidIsbn
 	@Size(max = 30, message = "{validation.max30}")
 	private String isbn = "";
+
+	// The chosen file, checked by PhotoConverter. An empty part when nothing was chosen.
+	private MultipartFile photo;
+
+	// Only on the edit form of an item with a photo; a new file wins over it.
+	private boolean removePhoto;
 
 	public static ItemForm from(Item item) {
 		ItemForm form = new ItemForm();
@@ -73,5 +80,25 @@ public class ItemForm {
 
 	public void setIsbn(String isbn) {
 		this.isbn = isbn == null ? "" : isbn.trim();
+	}
+
+	public MultipartFile getPhoto() {
+		return photo;
+	}
+
+	public void setPhoto(MultipartFile photo) {
+		this.photo = photo;
+	}
+
+	public boolean hasPhoto() {
+		return photo != null && !photo.isEmpty();
+	}
+
+	public boolean isRemovePhoto() {
+		return removePhoto;
+	}
+
+	public void setRemovePhoto(boolean removePhoto) {
+		this.removePhoto = removePhoto;
 	}
 }

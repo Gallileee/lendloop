@@ -6,9 +6,23 @@ A member can ask a group for a thing nobody has listed, and whoever has one answ
 
 The question's foreign key is to the membership, so leaving, removal, a deleted group and a deleted account need no code, and a question asked while its asker is leaving fails instead of staying behind. Answering locks the question, then saves the item and the answer in one transaction. Asking locks the account's row, for the limit and for double clicks.
 
-Verified: `./mvnw verify` on Java 17: 645 tests, 0 failures, 0 skipped (Docker was running, so the overlapping cases ran on PostgreSQL). Eight mutants of the access checks, locks and the email filter all fail a test. The jar in demo mode with a scripted Edge: asking and answering by keyboard at 375 px, a 100-character title and a 300-character note without spaces, a wrong date, and the Czech page at 1440 px in dark mode: no overflow, no console errors, the email in the log.
+Verified: `./mvnw verify` on Java 17, with 3an merged in: 690 tests, 0 failures, 0 skipped (Docker was running, so the overlapping cases ran on PostgreSQL). Eight mutants of the access checks, locks and the email filter all fail a test. The jar in demo mode with a scripted Edge: asking and answering by keyboard at 375 px, a 100-character title and a 300-character note without spaces, a wrong date, and the Czech page at 1440 px in dark mode: no overflow, no console errors, the email in the log.
 
 Not done: answering with an item that is already listed.
+
+## 2026-12-24: Milestone 3an, photos of items and search on My things
+
+Every item can have a photo, and My things has a search with filters and pages. Plan and decisions: `docs/plans/2026-12-24-item-photos.md`.
+
+**Uploads over the server's limit.** When Tomcat refuses a multipart request, the form's CSRF token is lost with the other fields, so the CSRF check answered 403 before anything could explain the size. `UploadLimitFilter` runs before it and sends the browser back to the form with the message.
+
+**Memory.** In a container with 512 MB, uploads killed the app. `FileInputStream.readAllBytes` made the JVM take a buffer as large as the file outside the heap, which wasn't given back. Files are now read in small pieces, one photo at a time, and the image gives the heap a third of the memory instead of three quarters, which left too little for the JVM itself.
+
+Also fixed: someone waiting for an item who turned off emails about requests still read "We'll tell you when it's back" on the group page. It now says that the emails are off, with a link to Settings.
+
+Verified: `./mvnw verify` on Java 17, with 3am merged in: 666 tests, 0 failures, 0 skipped (Docker was running, so photos and the search also ran on PostgreSQL). The demo in the built image with 512 MB and one CPU: 24 uploads of a 24-megapixel, 10 MB photo sent at the same moment all succeeded, with about 400 MB used; before the changes above it was killed after about eight. Scripted Edge at 1440 and 375 px, English light and Czech dark: no overflow, no console errors. A photo with an EXIF orientation came out upright and without its metadata.
+
+Not verified: a photo sent from an actual iPhone, and memory use on Render itself.
 
 ## 2026-12-24: Milestone 3am, more time on a loan, and "Tell me when it's back"
 

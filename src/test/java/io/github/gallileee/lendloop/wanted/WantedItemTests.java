@@ -157,7 +157,7 @@ class WantedItemTests extends WebTest {
 		String form = open(sam, "/items/new?wanted=" + id).andExpect(status().isOk()).andReturn().getResponse()
 			.getContentAsString();
 		assertThat(form).contains("value=\"Camping stove\"", "Kim is looking for “Camping stove”",
-				"name=\"wanted\" value=\"" + id + "\"");
+				"name=\"wanted\" value=\"" + id + "\"", "action=\"/items?wanted=" + id + "\"");
 
 		// Looking a book up by ISBN on that form doesn't lose the question.
 		assertThat(open(sam, "/items/new?isbn=123&wanted=" + id).andReturn().getResponse().getContentAsString())
@@ -391,7 +391,7 @@ class WantedItemTests extends WebTest {
 		close(kim, id, false).andExpect(flash().attribute("message", "You took the question back."));
 		String form = answer(sam, id, "Primus").andExpect(status().isNotFound()).andReturn().getResponse()
 			.getContentAsString();
-		assertThat(form).contains("no longer open", "value=\"Primus\"").doesNotContain("name=\"wanted\"");
+		assertThat(form).contains("no longer open", "value=\"Primus\"").doesNotContain("name=\"wanted\"", "?wanted=");
 		assertThat(count("item")).isZero();
 	}
 

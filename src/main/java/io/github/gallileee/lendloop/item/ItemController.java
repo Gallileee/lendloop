@@ -42,14 +42,16 @@ public class ItemController {
 	private final LoanService loanService;
 	private final BookLookup bookLookup;
 	private final WantedItems wantedItems;
+	private final PhotoConverter photoConverter;
 	private final Dates dates;
 	private final Messages messages;
 
 	public ItemController(ItemService itemService, LoanService loanService, BookLookup bookLookup,
-			WantedItems wantedItems, Dates dates, Messages messages) {
+			PhotoConverter photoConverter, WantedItems wantedItems, Dates dates, Messages messages) {
 		this.itemService = itemService;
 		this.loanService = loanService;
 		this.bookLookup = bookLookup;
+		this.photoConverter = photoConverter;
 		this.wantedItems = wantedItems;
 		this.dates = dates;
 		this.messages = messages;
@@ -60,9 +62,20 @@ public class ItemController {
 		return Category.values();
 	}
 
+	@ModelAttribute("maxPhotoBytes")
+	int maxPhotoBytes() {
+		return PhotoConverter.MAX_BYTES;
+	}
+
 	@GetMapping
-	String list(@AuthenticationPrincipal AppUserDetails me, Model model) {
-		List<Item> items = itemService.listOwnedBy(me.id());
+	String list(@AuthenticationPrincipal AppUserDetails me, @RequestParam(required = false) String q,
+			@RequestParam(required = false) String category, @RequestParam(required = false) String state,
+			@RequestParam(defaultValue = "1") String page, Model model) {
+		ItemService.MyThings things = itemService.search(me.id(), MyThingsFilter.parse(q, category, state),
+				pageNumber(page));
+		List<Item> items = things.items();
+		model.addAttribute("things", things);
+		model.addAttribute("states", MyThingsFilter.State.values());
 		model.addAttribute("items", items);
 		// Shows "Lent to Sam until …" next to the things that are out.
 		model.addAttribute("loans", loanService.stateFor(items, me.id()));
@@ -78,9 +91,11 @@ public class ItemController {
 	// With ?wanted=… ("I have one" on a group's page) the name is what someone asked for.
 	@GetMapping("/new")
 	String newForm(@AuthenticationPrincipal AppUserDetails me, @RequestParam(required = false) String isbn,
-			@RequestParam(required = false) Long wanted, Model model) {
+			@RequestParam(required = false) Long wanted, @RequestParam(required = false) String photoTooLarge,
+			Model model) {
 		ItemForm form = new ItemForm();
 		model.addAttribute("form", form);
+		model.addAttribute("photoProblem", photoProblem(photoTooLarge));
 		if (wanted != null) {
 			WantedItems.Question question = wantedItems.toAnswer(wanted, me.id());
 			model.addAttribute("question", question);
@@ -124,10 +139,11 @@ public class ItemController {
 	@PostMapping(params = "!wanted")
 	String create(@AuthenticationPrincipal AppUserDetails me, @Valid @ModelAttribute("form") ItemForm form,
 			BindingResult result, RedirectAttributes redirect) {
+		ConvertedPhoto photo = convertPhoto(form, result);
 		if (result.hasErrors()) {
 			return "items/form";
 		}
-		Item item = itemService.create(me.id(), form);
+		Item item = itemService.create(me.id(), form, photo);
 		redirect.addFlashAttribute("message", messages.text("item.flash.added", item.getName()));
 		return "redirect:/items";
 	}
@@ -141,11 +157,12 @@ public class ItemController {
 			if (!form.isAvailable()) {
 				result.rejectValue("available", "wanted.rule.available");
 			}
+			ConvertedPhoto photo = convertPhoto(form, result);
 			if (result.hasErrors()) {
 				return "items/form";
 			}
 			WantedItems.Answered answered = wantedItems.answer(wanted, me.id(), form.getName(),
-					() -> itemService.create(me.id(), form));
+					() -> itemService.create(me.id(), form, photo));
 			String name = answered.item().getName();
 			redirect.addFlashAttribute("message", answered.told()
 					? messages.text("wanted.flash.answered", name, answered.question().askerName())
@@ -158,14 +175,44 @@ public class ItemController {
 			response.setStatus(HttpServletResponse.SC_NOT_FOUND);
 			model.addAttribute("question", null);
 			model.addAttribute("questionGone", true);
+			if (form.hasPhoto()) {
+				result.rejectValue("photo", "validation.photo.chooseAgain");
+			}
 			return "items/form";
 		}
 	}
 
+	// The message for an upload that UploadLimitFilter sent back here, or null.
+	private static String photoProblem(String tooLarge) {
+		return tooLarge == null ? null : UnusablePhotoException.Reason.TOO_MANY_BYTES.messageCode();
+	}
+
+	// The new photo, or null when no file was chosen. A file that can't be used, or that the browser
+	// will have dropped because of another mistake in the form, is an error of the photo field.
+	private ConvertedPhoto convertPhoto(ItemForm form, BindingResult result) {
+		if (!form.hasPhoto()) {
+			return null;
+		}
+		if (result.hasErrors()) {
+			result.rejectValue("photo", "validation.photo.chooseAgain");
+			return null;
+		}
+		try {
+			return photoConverter.convert(form.getPhoto(), form.getPhoto().getSize());
+		}
+		catch (UnusablePhotoException e) {
+			result.rejectValue("photo", e.getReason().messageCode());
+		}
+		return null;
+	}
+
 	@GetMapping("/{id}/edit")
-	String editForm(@AuthenticationPrincipal AppUserDetails me, @PathVariable Long id, Model model) {
-		model.addAttribute("itemId", id);
-		model.addAttribute("form", ItemForm.from(itemService.getOwned(id, me.id())));
+	String editForm(@AuthenticationPrincipal AppUserDetails me, @PathVariable Long id,
+			@RequestParam(required = false) String photoTooLarge, Model model) {
+		Item item = itemService.getOwned(id, me.id());
+		model.addAttribute("item", item);
+		model.addAttribute("form", ItemForm.from(item));
+		model.addAttribute("photoProblem", photoProblem(photoTooLarge));
 		return "items/form";
 	}
 
@@ -173,11 +220,14 @@ public class ItemController {
 	String update(@AuthenticationPrincipal AppUserDetails me, @PathVariable Long id,
 			@Valid @ModelAttribute("form") ItemForm form, BindingResult result, Model model,
 			RedirectAttributes redirect) {
+		// First, so a photo for someone else's item isn't even decoded.
+		Item before = itemService.getOwned(id, me.id());
+		ConvertedPhoto photo = convertPhoto(form, result);
 		if (result.hasErrors()) {
-			model.addAttribute("itemId", id);
+			model.addAttribute("item", before);
 			return "items/form";
 		}
-		Item item = itemService.update(id, me.id(), form);
+		Item item = itemService.update(id, me.id(), form, photo);
 		redirect.addFlashAttribute("message", messages.text("item.flash.saved", item.getName()));
 		return "redirect:/items";
 	}

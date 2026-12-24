@@ -90,6 +90,12 @@ public class ReturnWatches {
 		watches.deleteByItemIdAndUserId(itemId, userId);
 	}
 
+	// Whether the email would be sent. Someone already waiting may have turned these emails off since.
+	@Transactional(readOnly = true)
+	public boolean canTell(Long userId) {
+		return users.findById(userId).filter(u -> u.mayBeEmailed(EmailList.REQUESTS)).isPresent();
+	}
+
 	@Transactional(readOnly = true)
 	public Set<Long> itemsWatchedBy(Long userId) {
 		return Set.copyOf(watches.findItemIdsWatchedBy(userId));

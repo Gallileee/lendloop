@@ -8,6 +8,7 @@ import io.github.gallileee.lendloop.web.Dates;
 import io.github.gallileee.lendloop.web.Messages;
 import io.github.gallileee.lendloop.wanted.WantedItems;
 import jakarta.validation.Valid;
+import java.util.Set;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.stereotype.Controller;
 import org.springframework.ui.Model;
@@ -73,7 +74,9 @@ public class GroupController {
 		model.addAttribute("categories", Category.values());
 		// Which items are out, and which I've already asked for, so each gets the right button.
 		model.addAttribute("loans", loanService.stateFor(page.items(), me.id()));
-		model.addAttribute("watched", watches.itemsWatchedBy(me.id()));
+		Set<Long> watched = watches.itemsWatchedBy(me.id());
+		model.addAttribute("watched", watched);
+		model.addAttribute("watchEmailsOff", !watched.isEmpty() && !watches.canTell(me.id()));
 		if (page.me().isOwner()) {
 			// Absolute, so it can be pasted into a chat. Behind a reverse proxy this needs
 			// server.forward-headers-strategy so the public host and https are used.

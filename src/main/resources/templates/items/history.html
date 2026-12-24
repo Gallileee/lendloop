@@ -6,6 +6,9 @@
   <main>
     <p class="breadcrumb"><a th:href="@{/items}" th:text="#{nav.myThings}">My things</a></p>
     <h1 class="long-name" th:text="${history.item.name}">Catan</h1>
+    <img th:if="${history.item.photoVersion}" class="item-photo-large"
+         th:src="@{/items/{id}/photo/{version}(id=${history.item.id},version=${history.item.photoVersion})}"
+         th:alt="#{item.photo.alt(${history.item.name})}">
     <h2 class="section-title"><th:block th:text="#{history.title}">Loan history</th:block>
       <span th:if="${history.total > 0}" class="count" th:text="${history.total}">3</span></h2>
 

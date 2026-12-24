@@ -9,6 +9,9 @@ import io.github.gallileee.lendloop.group.InviteTokens;
 import io.github.gallileee.lendloop.item.Category;
 import io.github.gallileee.lendloop.item.Item;
 import io.github.gallileee.lendloop.item.ItemRepository;
+import io.github.gallileee.lendloop.item.ItemService;
+import io.github.gallileee.lendloop.item.PhotoConverter;
+import io.github.gallileee.lendloop.item.UnusablePhotoException;
 import io.github.gallileee.lendloop.loan.Loan;
 import io.github.gallileee.lendloop.loan.LoanRepository;
 import io.github.gallileee.lendloop.loan.ReturnWatch;
@@ -56,6 +59,8 @@ class DemoData implements ApplicationRunner {
 	private final GroupMemberRepository members;
 	private final ItemRepository items;
 	private final LoanRepository loans;
+	private final ItemService itemService;
+	private final PhotoConverter photoConverter;
 	private final ReturnWatchRepository watches;
 	private final WantedItemRepository wanted;
 	private final InviteTokens tokens;
@@ -63,13 +68,16 @@ class DemoData implements ApplicationRunner {
 	private final Dates dates;
 
 	DemoData(AppUserRepository users, AppGroupRepository groups, GroupMemberRepository members, ItemRepository items,
-			LoanRepository loans, ReturnWatchRepository watches, WantedItemRepository wanted,
+			LoanRepository loans, ReturnWatchRepository watches, WantedItemRepository wanted, ItemService itemService,
+			PhotoConverter photoConverter,
 			InviteTokens tokens, PasswordEncoder passwordEncoder, Dates dates) {
 		this.users = users;
 		this.groups = groups;
 		this.members = members;
 		this.items = items;
 		this.loans = loans;
+		this.itemService = itemService;
+		this.photoConverter = photoConverter;
 		this.watches = watches;
 		this.wanted = wanted;
 		this.tokens = tokens;
@@ -102,6 +110,11 @@ class DemoData implements ApplicationRunner {
 		Item sleepingBag = item(petra, "Sleeping bag", "Comfortable down to 0 °C.", Category.OUTDOOR);
 		Item sewingMachine = item(petra, "Sewing machine", "Thread is in the drawer.", Category.OTHER);
 		Item waffles = item(petra, "Waffle maker", null, Category.KITCHEN);
+
+		photo(drill, DemoPhotos.drill());
+		photo(catan, DemoPhotos.boardGame());
+		photo(tent, DemoPhotos.tent());
+		photo(waffles, DemoPhotos.waffles());
 
 		// History, oldest first. Due dates and returns are days from today; negative is the past.
 		returned(drill, petra, "Putting up shelves.", 104, -90, 91);
@@ -152,6 +165,15 @@ class DemoData implements ApplicationRunner {
 		Item book = item(owner, name, description, Category.BOOK);
 		book.setIsbn(new Isbn(isbn));
 		return book;
+	}
+
+	private void photo(Item item, byte[] file) {
+		try {
+			itemService.addPhoto(item, photoConverter.convert(file));
+		}
+		catch (UnusablePhotoException e) {
+			throw new IllegalStateException("A demo picture can't be converted", e);
+		}
 	}
 
 	private Loan request(Item item, AppUser borrower, String message, int requestedDaysAgo) {
