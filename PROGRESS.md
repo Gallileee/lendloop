@@ -1,5 +1,19 @@
 # Progress log
 
+## 2026-12-24: Milestone 3am, more time on a loan, and "Tell me when it's back"
+
+A borrower can propose a later return date and the owner accepts or declines it on *Loans*. A group member can ask to be emailed when a lent-out item is back. Plan and decisions: `docs/plans/2026-12-24-more-time-and-waiting.md`.
+
+The proposal is three columns on `loan`, which a check (V24) allows only while the loan is `ACTIVE`; `original_due_date` keeps the first date for the history. So account deletion has nothing new to clear. V24 spells out `is not null` in the check, because a check that comes out as unknown passes.
+
+This is the first locking of loan rows (`LoanRepository.findAndLock`). A save of `Loan` writes every column, so an accept that overlapped a return would have made the loan active again. The lock query has no joins, since PostgreSQL refuses `for update` on the empty side of a left join, and it has to be the first read of the loan in its transaction. Lock order: loan, then item (`ReturnWatches.watch`).
+
+"Back" emails run after the commit on `applicationTaskExecutor`, one after another, and read the person, the item and the shared group again before each.
+
+Verified: `./mvnw verify` on Java 17: 621 tests, 0 failures, 0 skipped (Docker was running, so the lock tests ran on PostgreSQL). 14 mutants of the locks, rules and emails: 13 killed at first; the check that an email is still current survived and has a test now. The packaged jar in demo mode with a scripted Edge at 1440 and 375 px, English and Czech: asking (by keyboard, with a 300-character note without spaces), extending, returning, the history and the group page; no overflow, no console errors, and the three emails in the log.
+
+Not done: an email to the owner when a request for more time is withdrawn; holding the item for the first person waiting; a list of what I'm waiting for (it shows on the group page only).
+
 ## 2026-12-24: Milestone 3al, a demo to try without signing up
 
 The `demo` profile (package `demo`) fills an in-memory H2 database with three flatmates, a group, twelve items and a loan in every status, dated from today, and puts a login button for each person on the login page. Plan and decisions: `docs/plans/2026-12-24-demo-profile.md`.
