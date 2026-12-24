@@ -17,8 +17,8 @@ import org.springframework.web.filter.OncePerRequestFilter;
 // "something went wrong". Files a little over the photo limit don't get here: the form handles them
 // and keeps what was typed (ItemController).
 //
-// It also lets only a few uploads in at a time and has the others wait. On a host with 512 MB, two
-// dozen people sending photos at the same moment would otherwise use up the container's memory.
+// It also lets only a few uploads in at a time and has the others wait, so that many
+// photos sent at the same moment don't all need memory and connections at once.
 //
 // Runs before the CSRF check and only ever redirects back to the form with a message.
 public class UploadLimitFilter extends OncePerRequestFilter {
