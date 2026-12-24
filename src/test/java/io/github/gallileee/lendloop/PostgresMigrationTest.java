@@ -398,7 +398,7 @@ class PostgresMigrationTest {
 		ItemForm form = new ItemForm();
 		form.setName("Stan");
 		form.setCategory(Category.OUTDOOR);
-		byte[] png = Files.readAllBytes(Path.of("docs/screenshots/demo-login-375.png"));
+		byte[] png = Files.readAllBytes(Path.of("docs/screenshots/demo-login-1440.png"));
 		Item tent = itemService.create(owner.getId(), form, photoConverter.convert(png));
 		assertThat(photoSize(tent)).isPositive();
 		itemService.update(tent.getId(), owner.getId(), form, photoConverter.convert(png));
