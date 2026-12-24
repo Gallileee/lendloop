@@ -6,7 +6,9 @@ The `demo` profile (package `demo`) fills an in-memory H2 database with three fl
 
 The accounts have a public password, so `DemoCheck` stops the start when `demo` meets `prod` or a database that isn't in memory. It runs before `ProductionCheck`; otherwise both profiles together would ask for a mail server instead of naming the demo.
 
-Verified: @@VERIFIED@@
+Verified: `./mvnw verify` on Java 17: 588 tests, 0 failures, 0 skipped (Docker was running). The README's Maven command and the packaged jar were started in demo mode; the jar refuses `demo,prod` and a demo on an H2 file. `scripts/container-smoke.sh` passed against the built image, with new checks that a production database holds only the user who signed up, that `demo,prod` is refused and that the demo runs alone. Scripted Edge at 1440 and 375 px, English and Czech: the login button, My things, Loans and the group page, no overflow. Removing the profile from the seeder or the `prod` refusal from the check makes the tests fail.
+
+Not done: search on My things and Loans, which only the group page has.
 
 ## 2026-12-24: Milestone 3ak, due dates in your calendar, Java 25, and the H2 bug from 3ah
 
