@@ -159,6 +159,10 @@ class WantedItemTests extends WebTest {
 		assertThat(form).contains("value=\"Camping stove\"", "Kim is looking for “Camping stove”",
 				"name=\"wanted\" value=\"" + id + "\"");
 
+		// Looking a book up by ISBN on that form doesn't lose the question.
+		assertThat(open(sam, "/items/new?isbn=123&wanted=" + id).andReturn().getResponse().getContentAsString())
+			.contains("Kim is looking for", "value=\"Camping stove\"");
+
 		answer(sam, id, "Primus stove").andExpect(redirectedUrl("/groups/" + flat.getId()))
 			.andExpect(flash().attribute("message", "“Primus stove” was added, and Kim can see that you have it."));
 		Long item = jdbc.queryForObject("select id from item", Long.class);
