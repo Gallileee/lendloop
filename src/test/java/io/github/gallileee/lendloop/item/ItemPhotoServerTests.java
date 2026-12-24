@@ -6,6 +6,7 @@ import io.github.gallileee.lendloop.user.AppUser;
 import io.github.gallileee.lendloop.user.AppUserRepository;
 import java.io.ByteArrayOutputStream;
 import java.net.CookieManager;
+import java.net.Socket;
 import java.net.URI;
 import java.net.URLEncoder;
 import java.net.http.HttpClient;
@@ -14,6 +15,9 @@ import java.net.http.HttpRequest.BodyPublishers;
 import java.net.http.HttpResponse;
 import java.net.http.HttpResponse.BodyHandlers;
 import java.nio.charset.StandardCharsets;
+import java.time.Duration;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import org.junit.jupiter.api.AfterEach;
@@ -102,6 +106,40 @@ class ItemPhotoServerTests {
 
 		assertThat(items.findByOwnerIdOrderByNameAsc(alex.getId())).singleElement()
 			.satisfies(item -> assertThat(item.getPhotoVersion()).hasSize(32));
+	}
+
+	// Anyone can send a body slowly, also without an account; that must not hold up the others.
+	@Test
+	void slowUploadsDontHoldUpSaving() throws Exception {
+		List<Socket> slow = new ArrayList<>();
+		try {
+			for (int i = 0; i < 12; i++) {
+				Socket socket = new Socket("localhost", port);
+				slow.add(socket);
+				socket.getOutputStream().write(("POST " + (i % 2 == 0 ? "/login" : "/items") + " HTTP/1.1\r\nHost: x\r\n"
+						+ "Content-Type: multipart/form-data; boundary=b\r\nContent-Length: 100000\r\n\r\n--b\r\n")
+					.getBytes(StandardCharsets.US_ASCII));
+			}
+			Thread.sleep(500);
+			byte[] jpeg = TestImages.file(TestImages.redBlue(600, 400), "jpeg");
+			long start = System.nanoTime();
+			assertThat(location(upload("/items", csrf("/items/new"), new byte[0]))).endsWith("/items");
+			assertThat(location(upload("/items", csrf("/items/new"), jpeg))).endsWith("/items");
+			assertThat(Duration.ofNanos(System.nanoTime() - start)).isLessThan(Duration.ofSeconds(10));
+		}
+		finally {
+			for (Socket socket : slow) {
+				socket.close();
+			}
+		}
+	}
+
+	@Test
+	void aBrokenMultipartRequestIsABadRequest() throws Exception {
+		for (String type : new String[] { "multipart/form-data", "multipart/form-data; boundary=" }) {
+			assertThat(send(HttpRequest.newBuilder(uri("/items")).header("Content-Type", type)
+				.POST(BodyPublishers.ofString("name=x"))).statusCode()).isEqualTo(400);
+		}
 	}
 
 	@Test

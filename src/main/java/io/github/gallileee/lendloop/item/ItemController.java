@@ -85,11 +85,10 @@ public class ItemController {
 	// A GET, because it only reads: nothing is saved until the user submits the form below it.
 	@GetMapping("/new")
 	String newForm(@RequestParam(required = false) String isbn,
-			@RequestParam(required = false) String photoTooLarge, @RequestParam(required = false) String photoBusy,
-			Model model) {
+			@RequestParam(required = false) String photoTooLarge, Model model) {
 		ItemForm form = new ItemForm();
 		model.addAttribute("form", form);
-		model.addAttribute("photoProblem", photoProblem(photoTooLarge, photoBusy));
+		model.addAttribute("photoProblem", photoProblem(photoTooLarge));
 		if (isbn != null && !isbn.isBlank()) {
 			lookUp(isbn.strip(), form, model);
 		}
@@ -137,11 +136,8 @@ public class ItemController {
 	}
 
 	// The message for an upload that UploadLimitFilter sent back here, or null.
-	private static String photoProblem(String tooLarge, String busy) {
-		if (tooLarge != null) {
-			return UnusablePhotoException.Reason.TOO_MANY_BYTES.messageCode();
-		}
-		return busy == null ? null : UnusablePhotoException.Reason.BUSY.messageCode();
+	private static String photoProblem(String tooLarge) {
+		return tooLarge == null ? null : UnusablePhotoException.Reason.TOO_MANY_BYTES.messageCode();
 	}
 
 	// The new photo, or null when no file was chosen. A file that can't be used, or that the browser
@@ -165,12 +161,11 @@ public class ItemController {
 
 	@GetMapping("/{id}/edit")
 	String editForm(@AuthenticationPrincipal AppUserDetails me, @PathVariable Long id,
-			@RequestParam(required = false) String photoTooLarge, @RequestParam(required = false) String photoBusy,
-			Model model) {
+			@RequestParam(required = false) String photoTooLarge, Model model) {
 		Item item = itemService.getOwned(id, me.id());
 		model.addAttribute("item", item);
 		model.addAttribute("form", ItemForm.from(item));
-		model.addAttribute("photoProblem", photoProblem(photoTooLarge, photoBusy));
+		model.addAttribute("photoProblem", photoProblem(photoTooLarge));
 		return "items/form";
 	}
 

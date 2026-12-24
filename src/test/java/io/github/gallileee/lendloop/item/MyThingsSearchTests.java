@@ -83,6 +83,9 @@ class MyThingsSearchTests extends WebTest {
 		assertThat(found("vrtacky", null, null)).containsExactly("Vrtačka");
 		assertThat(found("%", null, null)).containsExactly("Vrtačka");
 		assertThat(found("_", null, null)).isEmpty();
+		// PostgreSQL refuses text with a zero character.
+		assertThat(found("du\0ne", null, null)).isEmpty();
+		assertThat(found("\0dune\0", null, null)).containsExactly("Dune");
 		assertThat(found("' or 1=1 --", null, null)).isEmpty();
 	}
 

@@ -9,6 +9,7 @@ public class UnusablePhotoException extends Exception {
 		TOO_MANY_PIXELS_AT_ONCE("validation.photo.progressive"),
 		NOT_JPEG_OR_PNG("validation.photo.type"),
 		UNREADABLE("validation.photo.unreadable"),
+		NO_MEMORY("validation.photo.memory"),
 		BUSY("validation.photo.busy");
 
 		private final String messageCode;

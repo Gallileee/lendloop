@@ -12,6 +12,7 @@ import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
 import java.util.zip.CRC32;
 import java.util.zip.Deflater;
+import java.util.zip.DeflaterOutputStream;
 import javax.imageio.ImageIO;
 
 // Image files for the photo tests, good and hostile ones.
@@ -75,6 +76,21 @@ final class TestImages {
 	static byte[] pngBomb(int width, int height) {
 		byte[] header = ByteBuffer.allocate(13).putInt(width).putInt(height).put(new byte[] { 8, 2, 0, 0, 0 }).array();
 		return png(chunk("IHDR", header), chunk("IDAT", deflated(new byte[1000])), chunk("IEND", new byte[0]));
+	}
+
+	// Half see-through, written without holding the pixels in memory.
+	static byte[] seeThroughPng(int width, int height, int bitsPerChannel) throws IOException {
+		byte[] header = ByteBuffer.allocate(13).putInt(width).putInt(height)
+			.put(new byte[] { (byte) bitsPerChannel, 6, 0, 0, 0 }).array();
+		byte[] row = new byte[1 + width * bitsPerChannel / 2];
+		Arrays.fill(row, 1, row.length, (byte) 0x40);
+		ByteArrayOutputStream data = new ByteArrayOutputStream();
+		try (DeflaterOutputStream deflater = new DeflaterOutputStream(data)) {
+			for (int y = 0; y < height; y++) {
+				deflater.write(row);
+			}
+		}
+		return png(chunk("IHDR", header), chunk("IDAT", data.toByteArray()), chunk("IEND", new byte[0]));
 	}
 
 	static byte[] png(byte[]... chunks) {

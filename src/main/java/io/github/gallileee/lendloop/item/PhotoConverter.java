@@ -6,6 +6,8 @@ import java.awt.Graphics2D;
 import java.awt.Rectangle;
 import java.awt.RenderingHints;
 import java.awt.image.BufferedImage;
+import java.awt.image.DataBuffer;
+import java.awt.image.SampleModel;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
@@ -45,8 +47,10 @@ public class PhotoConverter {
 	static final int PICTURE_SIDE = 1200;
 	static final int THUMBNAIL_SIDE = 320;
 
-	// Larger pictures are read with rows and columns skipped, so 25 megapixels never sit in memory.
-	private static final int MAX_DECODED_SIDE = 3 * PICTURE_SIDE;
+	// Larger pictures are read with rows and columns skipped, so 25 megapixels never sit in memory. In
+	// bytes, because see-through and 16-bit pictures need more for each pixel. Scaling a see-through
+	// picture takes as much again.
+	private static final long MAX_DECODED_BYTES = 20_000_000;
 
 	// Far above a usual photo of this size. Only noise gets here, and it is compressed harder.
 	static final int MAX_STORED_BYTES = 500_000;
@@ -73,7 +77,11 @@ public class PhotoConverter {
 		}
 		catch (IOException | RuntimeException e) {
 			// The JDK's readers answer a damaged file with nearly any exception.
-			throw new UnusablePhotoException(Reason.UNREADABLE);
+			throw new UnusablePhotoException(ranOutOfMemory(e) ? Reason.NO_MEMORY : Reason.UNREADABLE);
+		}
+		catch (OutOfMemoryError e) {
+			// Asked for one large array too many; everything this photo took is free again after this.
+			throw new UnusablePhotoException(Reason.NO_MEMORY);
 		}
 		finally {
 			decoding.release();
@@ -103,6 +111,16 @@ public class PhotoConverter {
 		}
 	}
 
+	// The readers wrap it in an exception of their own sometimes.
+	private static boolean ranOutOfMemory(Throwable e) {
+		for (Throwable cause = e; cause != null; cause = cause.getCause()) {
+			if (cause instanceof OutOfMemoryError) {
+				return true;
+			}
+		}
+		return false;
+	}
+
 	private static BufferedImage decode(ImageFile file) throws IOException, UnusablePhotoException {
 		ImageReader reader = ImageIO.getImageReadersByFormatName(file.format()).next();
 		try (MemoryCacheImageInputStream in = new MemoryCacheImageInputStream(new ByteArrayInputStream(file.bytes()))) {
@@ -115,7 +133,7 @@ public class PhotoConverter {
 			if (file.progressive() && (long) width * height > MAX_PROGRESSIVE_PIXELS) {
 				throw new UnusablePhotoException(Reason.TOO_MANY_PIXELS_AT_ONCE);
 			}
-			int step = (Math.max(width, height) + MAX_DECODED_SIDE - 1) / MAX_DECODED_SIDE;
+			int step = step((long) width * height * bytesPerPixel(reader));
 			ImageReadParam param = reader.getDefaultReadParam();
 			// A step larger than the short side would leave nothing of it.
 			param.setSourceSubsampling(Math.min(step, width), Math.min(step, height), 0, 0);
@@ -124,6 +142,21 @@ public class PhotoConverter {
 		finally {
 			reader.dispose();
 		}
+	}
+
+	// Never less than an int, the size of a pixel while it is scaled.
+	private static int bytesPerPixel(ImageReader reader) throws IOException {
+		SampleModel pixels = reader.getImageTypes(0).next().getSampleModel();
+		return Math.max(4, pixels.getNumBands() * DataBuffer.getDataTypeSize(pixels.getDataType()) / 8);
+	}
+
+	// 2 reads every second row and column, 3 every third.
+	private static int step(long bytes) {
+		int step = 1;
+		while (bytes / ((long) step * step) > MAX_DECODED_BYTES) {
+			step++;
+		}
+		return step;
 	}
 
 	// Scaled so that the longer side is at most maxSide, on white where the original is see-through.

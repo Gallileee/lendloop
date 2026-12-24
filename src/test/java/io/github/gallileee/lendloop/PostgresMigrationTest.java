@@ -513,6 +513,8 @@ class PostgresMigrationTest {
 		assertThat(itemService.search(owner.getId(), MyThingsFilter.parse("stany", "OUTDOOR", "FREE"), 1).items())
 			.extracting(Item::getName).containsExactly("Stan");
 		assertThat(itemService.search(owner.getId(), MyThingsFilter.parse(null, null, "LENT"), 5).matching()).isZero();
+		assertThat(itemService.search(owner.getId(), MyThingsFilter.parse("\0", null, null), 1).items()).hasSize(1);
+		assertThat(itemService.search(owner.getId(), MyThingsFilter.parse("st\0an", null, null), 1).items()).isEmpty();
 		assertThat(itemService.search(owner.getId(), MyThingsFilter.NONE, 1).items()).hasSize(1);
 
 		assertThat(accountDeletion.delete(owner.getId(), "secret", "192.0.2.1"))

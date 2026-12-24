@@ -27,7 +27,7 @@ public record ItemFilter(String text, Category category, boolean availableNow) {
 	}
 
 	public static ItemFilter parse(String q, String category, String available) {
-		String text = q == null ? "" : q.strip().replaceAll("\\s+", " ");
+		String text = q == null ? "" : q.replaceAll("[\\s\\p{Cntrl}]+", " ").strip();
 		if (text.length() > MAX_TEXT_LENGTH) {
 			text = text.substring(0, MAX_TEXT_LENGTH).strip();
 		}
