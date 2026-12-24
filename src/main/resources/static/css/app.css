@@ -177,6 +177,18 @@ input:focus-visible, select:focus-visible, textarea:focus-visible, .button:focus
   flex-shrink: 0; width: 56px; height: 84px; object-fit: cover;
   border-radius: 4px; background: var(--border);
 }
+/* An owner's photo: a square of it in lists and on the form, all of it on the item's page. */
+.item-photo { flex-shrink: 0; width: 84px; height: 84px; border-radius: 8px; overflow: hidden; background: var(--border); }
+.item-photo, .item-photo img { display: block; object-fit: cover; }
+.item-photo:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.item-photo-large {
+  display: block; max-width: 100%; max-height: 420px; width: auto; height: auto;
+  margin: 12px 0 24px; border-radius: var(--radius);
+}
+.photo-field { display: flex; gap: 12px; align-items: flex-start; }
+.photo-inputs { display: grid; gap: 4px; flex: 1; min-width: 0; }
+.photo-inputs > label:first-child { display: block; }
+.photo-inputs .field-error:empty { display: none; }
 .item-name { overflow-wrap: anywhere; }
 /* Names have up to 60 characters and may have no space to break at. */
 .item-meta > *, .notice, .alert, .hint { min-width: 0; overflow-wrap: anywhere; }
@@ -325,6 +337,7 @@ a.status { text-decoration: none; }
   align-items: end;
   margin: 0 0 16px;
 }
+.filter-things { grid-template-columns: minmax(0, 2fr) minmax(0, 1fr) minmax(0, 1fr) auto; }
 .filter label { display: grid; gap: 4px; font-weight: 600; font-size: 0.875rem; }
 .filter label.checkbox { display: flex; align-items: center; gap: 8px; font-weight: 400; min-height: 42px; }
 .filter-actions { display: flex; gap: 8px; }
@@ -347,6 +360,8 @@ a.status { text-decoration: none; }
 
 @media (max-width: 560px) {
   .filter { grid-template-columns: minmax(0, 1fr); }
+  .filter-things { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+  .filter-things .filter-text, .filter-things .filter-actions { grid-column: 1 / -1; }
   .topbar { flex-wrap: wrap; row-gap: 8px; }
   .item-actions .ask, .loan-actions .ask, .ask summary { width: 100%; }
   .ask-form { width: 100%; }

@@ -17,8 +17,12 @@ RUN useradd --system --uid 10001 --no-create-home app
 WORKDIR /app
 COPY --from=build /src/app.jar app.jar
 USER app
+# The heap gets a third of the memory: the JVM itself needs about 250 MB next to it, and with a larger
+# heap the kernel can kill the container on a 512 MB host. MALLOC_ARENA_MAX keeps the image decoder's
+# memory in two pools, not one per request thread.
 ENV SPRING_PROFILES_ACTIVE=prod \
     PORT=8080 \
-    JAVA_TOOL_OPTIONS="-XX:MaxRAMPercentage=75"
+    JAVA_TOOL_OPTIONS="-XX:MaxRAMPercentage=33" \
+    MALLOC_ARENA_MAX=2
 EXPOSE 8080
 ENTRYPOINT ["java", "-jar", "/app/app.jar"]

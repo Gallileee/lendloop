@@ -1,6 +1,7 @@
 package io.github.gallileee.lendloop.security;
 
 import io.github.gallileee.lendloop.user.AppUserRepository;
+import io.github.gallileee.lendloop.web.UploadLimitFilter;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
@@ -12,6 +13,7 @@ import org.springframework.security.web.authentication.AuthenticationFailureHand
 import org.springframework.security.web.authentication.AuthenticationSuccessHandler;
 import org.springframework.security.web.authentication.SavedRequestAwareAuthenticationSuccessHandler;
 import org.springframework.security.web.authentication.UsernamePasswordAuthenticationFilter;
+import org.springframework.security.web.csrf.CsrfFilter;
 import org.springframework.security.web.header.writers.ReferrerPolicyHeaderWriter.ReferrerPolicy;
 
 @Configuration
@@ -43,6 +45,8 @@ public class SecurityConfig {
 				.permitAll())
 			// Too many failed logins: refused before the password is checked (after the CSRF check).
 			.addFilterBefore(new LoginThrottleFilter(loginThrottle), UsernamePasswordAuthenticationFilter.class)
+			// An upload over the server's limit has lost its CSRF token: answered before that check.
+			.addFilterBefore(new UploadLimitFilter(), CsrfFilter.class)
 			// Sessions from before a password change or "log out everywhere" end here.
 			.addFilterBefore(new SessionVersionFilter(users), AuthorizationFilter.class)
 			// RFC 8058: the mail provider POSTs to the unsubscribe link without cookies, so it can't

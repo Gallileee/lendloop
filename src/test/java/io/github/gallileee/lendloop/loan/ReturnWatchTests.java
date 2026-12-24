@@ -122,6 +122,10 @@ class ReturnWatchTests extends LoanFriends {
 		watch(kim);
 		watch(lee);
 		change(kim, user -> user.turnOff(EmailList.REQUESTS));
+		// The page doesn't promise it any more either, and still lets her cancel.
+		assertThat(page(kim, "/groups/" + flat.getId())).contains("We can&#39;t tell you: request emails are off", "/loans/watch/stop")
+			.doesNotContain("\">We&#39;ll tell you when it&#39;s back");
+		assertThat(page(lee, "/groups/" + flat.getId())).contains("\">We&#39;ll tell you when it&#39;s back");
 		giveBack();
 		assertThat(mails(1).get(0).getTo()).containsExactly("lee@example.com");
 		assertThat(entries()).isZero();

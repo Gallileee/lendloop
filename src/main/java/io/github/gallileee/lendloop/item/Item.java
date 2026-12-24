@@ -60,6 +60,10 @@ public class Item {
 	// already has a space or newline before it, except the first one of the name and description.
 	public static final int SEARCH_STEMS_LENGTH = SEARCH_TEXT_LENGTH + 2;
 
+	// Set while the item has a photo (ItemPhoto): random, new with every upload, part of its address.
+	@Column(name = "photo_version", length = 32)
+	private String photoVersion;
+
 	protected Item() {
 		// for JPA
 	}
@@ -109,6 +113,14 @@ public class Item {
 
 	public void setIsbn(Isbn isbn) {
 		this.isbn = isbn == null ? null : isbn.value();
+	}
+
+	public String getPhotoVersion() {
+		return photoVersion;
+	}
+
+	void setPhotoVersion(String photoVersion) {
+		this.photoVersion = photoVersion;
 	}
 
 	public String getSearchText() {

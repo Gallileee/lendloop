@@ -13,6 +13,8 @@ public interface ItemRepository extends JpaRepository<Item, Long>, JpaSpecificat
 
 	List<Item> findByOwnerIdOrderByNameAsc(Long ownerId);
 
+	long countByOwnerId(Long ownerId);
+
 	// Looks an item up only among the owner's items, so another user's id behaves like a missing one.
 	Optional<Item> findByIdAndOwnerId(Long id, Long ownerId);
 
