@@ -1,5 +1,13 @@
 # Progress log
 
+## 2026-12-27: Gzipped pages
+
+`server.compression.enabled=true`. Found by measuring every page on a group of 30 people with 200 things: the pages take 6 to 15 queries however long the list is, but the group page was 290 kB of HTML, sent uncompressed. It is now 8.9 kB, My things (50 things) 47 kB -> 3.2 kB, the stylesheet 14.5 kB -> 3.9 kB. Server time stayed within the noise (group page: median 31.8 ms before, 31.3 ms after, 100 alternating requests).
+
+Compressing a page that has both a secret and text from the address can leak the secret through the response size (BREACH). The CSRF token is masked anew in every response by Spring Security. The invite link on the owner's group page isn't; it was accepted because an attacker would have to watch the owner's traffic and make their browser open the page over and over, and the link expires in 7 days.
+
+Not done: the stylesheet is still fetched again on every page (Spring Security sends `no-store` for it too). A content hash in its address would allow caching it.
+
 ## 2026-12-24: Milestone 3ao, "Does anyone have…?"
 
 A member can ask a group for a thing nobody has listed, and whoever has one answers by adding it. Plan and decisions, including why asking emails nobody: `docs/plans/2026-12-24-does-anyone-have.md`.
