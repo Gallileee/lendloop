@@ -27,8 +27,12 @@ class LoanTest {
 
 	// Brings a fresh request into the given status by the normal path.
 	private static Loan loanIn(LoanStatus status) {
-		Loan loan = newRequest();
+		Loan loan = status == LoanStatus.RESERVED || status == LoanStatus.EXPIRED
+				? new Loan(newRequest().getItem(), newRequest().getBorrower(), null, TODAY.plusDays(10), TODAY.plusDays(12), NOW)
+				: newRequest();
 		switch (status) {
+			case RESERVED -> loan.reserve(NOW);
+			case EXPIRED -> loan.expire(NOW);
 			case REQUESTED -> { }
 			case ACTIVE -> loan.approve(TODAY.plusDays(14), NOW);
 			case RETURNED -> {
@@ -85,14 +89,49 @@ class LoanTest {
 		assertRefused(LoanStatus.LAPSED, l -> l.lapse(NOW));
 	}
 
-	// Every status except REQUESTED refuses approve, decline and cancel.
+	// Every status except REQUESTED refuses approve and decline.
 	@ParameterizedTest
 	@EnumSource(value = LoanStatus.class, names = "REQUESTED", mode = EnumSource.Mode.EXCLUDE)
 	void onlyARequestCanBeAnswered(LoanStatus status) {
 		assertRefused(status, l -> l.approve(TODAY.plusDays(7), NOW));
 		assertRefused(status, l -> l.decline(NOW));
+		assertRefused(status, l -> l.reserve(NOW));
+	}
+
+	// Until the thing changes hands, either can be called off, close with the group or pass by.
+	@ParameterizedTest
+	@EnumSource(value = LoanStatus.class, names = {"REQUESTED", "RESERVED"}, mode = EnumSource.Mode.EXCLUDE)
+	void onlyARequestOrAReservationCanEndWithoutALoan(LoanStatus status) {
 		assertRefused(status, l -> l.cancel(NOW));
 		assertRefused(status, l -> l.lapse(NOW));
+		assertRefused(status, l -> l.expire(NOW));
+	}
+
+	@ParameterizedTest
+	@EnumSource(value = LoanStatus.class, names = "RESERVED", mode = EnumSource.Mode.EXCLUDE)
+	void onlyAReservationCanBeHandedOverOrCalledOff(LoanStatus status) {
+		assertRefused(status, l -> l.handOver(NOW));
+		assertRefused(status, l -> l.callOff(NOW));
+	}
+
+	// The days are 10 to 12 days from now.
+	@Test
+	void aReservationTakesItsDaysAndALoanEverythingUntilItIsBack() {
+		LocalDate day = TODAY.plusDays(10);
+		Loan reserved = loanIn(LoanStatus.RESERVED);
+		assertThat(reserved.takes(day.minusDays(5), day.minusDays(1), TODAY)).isFalse();
+		assertThat(reserved.takes(day.minusDays(5), day, TODAY)).isTrue();
+		assertThat(reserved.takes(day.plusDays(1), day.plusDays(1), TODAY)).isTrue();
+		assertThat(reserved.takes(day.plusDays(2), day.plusDays(9), TODAY)).isTrue();
+		assertThat(reserved.takes(day.plusDays(3), day.plusDays(9), TODAY)).isFalse();
+
+		Loan active = loanIn(LoanStatus.ACTIVE); // due in 14 days
+		assertThat(active.takes(TODAY.plusDays(14), TODAY.plusDays(20), TODAY)).isTrue();
+		assertThat(active.takes(TODAY.plusDays(15), TODAY.plusDays(20), TODAY)).isFalse();
+		LocalDate late = TODAY.plusDays(30);
+		assertThat(active.takes(late, late, late)).as("overdue").isTrue();
+		assertThat(active.takes(late.plusDays(1), late.plusDays(1), late)).isFalse();
+		assertThat(loanIn(LoanStatus.REQUESTED).takes(TODAY, TODAY.plusYears(1), TODAY)).isFalse();
 	}
 
 	// Every status except ACTIVE refuses "returned".
@@ -114,9 +153,9 @@ class LoanTest {
 	}
 
 	@Test
-	void onlyRequestsAndActiveLoansAreOpen() {
+	void onlyRequestsReservationsAndActiveLoansAreOpen() {
 		assertThat(LoanStatus.values()).filteredOn(LoanStatus::isOpen)
-			.containsExactlyInAnyOrder(LoanStatus.REQUESTED, LoanStatus.ACTIVE);
+			.containsExactlyInAnyOrder(LoanStatus.REQUESTED, LoanStatus.RESERVED, LoanStatus.ACTIVE);
 	}
 
 	@Test

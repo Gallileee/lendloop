@@ -68,12 +68,14 @@
             </th:block>
           </p>
           <p th:if="${item.description}" class="item-description" th:text="${item.description}">Base game.</p>
+          <p th:replace="~{fragments :: reservations(${loans.reservations(item.id)}, ${#authentication.principal.id()}, true)}"></p>
           <p th:if="${item.isbn}" class="muted" th:text="'ISBN ' + ${item.isbn}">ISBN 9780140328721</p>
           </div>
         </div>
         <div class="item-actions">
           <!-- For lending in person to someone who isn't on Lendloop; app users ask from a group. -->
-          <details th:unless="${loans.isOnLoan(item.id)}" class="ask">
+          <details th:if="${!loans.isOnLoan(item.id) and dueDates.containsKey(item.id)}" class="ask"
+                   th:with="range=${dueDates.get(item.id)}">
             <summary class="button button-secondary" th:attr="aria-label=#{items.lend.label(${item.name})}"
                      th:text="#{items.lend}">Lend</summary>
             <form th:action="@{/loans/outside}" method="post" class="form ask-form">
@@ -84,8 +86,8 @@
                        list="outsider-names" th:placeholder="#{items.lend.to.placeholder}">
               </label>
               <label><th:block th:text="#{common.dueDate}">Return by</th:block>
-                <input type="date" name="dueDate" required th:value="${dueDates.suggested}"
-                       th:attr="min=${dueDates.min},max=${dueDates.max}">
+                <input type="date" name="dueDate" required th:value="${range.suggested}"
+                       th:attr="min=${range.min},max=${range.max}">
               </label>
               <button type="submit" class="button" th:text="#{common.lendIt}">Lend it</button>
             </form>

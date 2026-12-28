@@ -141,6 +141,18 @@ class DemoData implements ApplicationRunner {
 		request(grill, martin, "For dinner on Saturday, back on Sunday.", 1);
 		request(sewingMachine, anna, "I need to shorten some curtains.", 1);
 
+		// The older loans of the same things are written first: one open request per thing and person.
+		loans.flush();
+		// Agreed for later: Petra's sleeping bag for Anna, and the drill for Petra. Martin asks for the
+		// tent for days after it is back, and nobody came for the grill in the autumn.
+		reserved(sleepingBag, anna, "For the weekend in the hut.", 12, 15);
+		reserved(drill, petra, "The balcony shelf.", 6, 7);
+		loans.save(new Loan(tent, martin, "A trip to the Bohemian Switzerland.", today().plusDays(30), today().plusDays(34),
+				daysAgo(1)));
+		Loan missed = loans.save(new Loan(grill, petra, "Birthday dinner.", today().minusDays(50), today().minusDays(48), daysAgo(60)));
+		missed.reserve(daysAgo(59));
+		missed.expire(daysAgo(47));
+
 		// Told when it's back. Martin's own overdue loan of Dune is what Petra waits for.
 		watches.save(new ReturnWatch(tent, martin, daysAgo(2)));
 		watches.save(new ReturnWatch(dune, petra, daysAgo(3)));
@@ -178,6 +190,11 @@ class DemoData implements ApplicationRunner {
 
 	private Loan request(Item item, AppUser borrower, String message, int requestedDaysAgo) {
 		return loans.save(new Loan(item, borrower, message, daysAgo(requestedDaysAgo)));
+	}
+
+	private void reserved(Item item, AppUser borrower, String message, int fromInDays, int untilInDays) {
+		loans.save(new Loan(item, borrower, message, today().plusDays(fromInDays), today().plusDays(untilInDays), daysAgo(3)))
+			.reserve(daysAgo(2));
 	}
 
 	private Loan lent(Item item, AppUser borrower, String message, int daysAgo, int dueInDays) {

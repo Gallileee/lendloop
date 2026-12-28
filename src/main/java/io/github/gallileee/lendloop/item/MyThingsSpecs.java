@@ -6,6 +6,7 @@ import io.github.gallileee.lendloop.loan.Loan;
 import io.github.gallileee.lendloop.loan.LoanStatus;
 import jakarta.persistence.criteria.Root;
 import jakarta.persistence.criteria.Subquery;
+import java.time.LocalDate;
 import org.springframework.data.jpa.domain.Specification;
 
 // The query behind My things. The text is matched the way the group page does it.
@@ -18,14 +19,14 @@ final class MyThingsSpecs {
 		return (item, query, cb) -> cb.equal(item.get("owner").get("id"), ownerId);
 	}
 
-	static Specification<Item> matching(MyThingsFilter filter) {
-		Specification<Item> what = GroupItemSpecs.matching(filter.what());
-		return filter.state() == null ? what : what.and(in(filter.state()));
+	static Specification<Item> matching(MyThingsFilter filter, LocalDate today) {
+		Specification<Item> what = GroupItemSpecs.matching(filter.what(), today);
+		return filter.state() == null ? what : what.and(in(filter.state(), today));
 	}
 
-	private static Specification<Item> in(State state) {
+	private static Specification<Item> in(State state, LocalDate today) {
 		return switch (state) {
-			case FREE -> Specification.not(lentOut()).and((item, query, cb) -> cb.isTrue(item.get("available")));
+			case FREE -> Specification.not(GroupItemSpecs.takenToday(today)).and((item, query, cb) -> cb.isTrue(item.get("available")));
 			case LENT -> lentOut();
 			case NOT_LENDING -> (item, query, cb) -> cb.isFalse(item.get("available"));
 		};

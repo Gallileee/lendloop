@@ -12,6 +12,7 @@ import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import java.util.stream.Collectors;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.mail.MailException;
 import org.springframework.stereotype.Component;
@@ -57,6 +58,16 @@ class ReminderMailer {
 		deliver(writeOwnerReminder(loan, kind, today));
 	}
 
+	// lentNow: as below.
+	void sendPickupReminder(Loan loan, Loan lentNow) throws MailException {
+		deliver(writePickupReminder(loan, lentNow));
+	}
+
+	// lentNow: who has the thing now, if it isn't back yet; otherwise null.
+	void sendHandOverReminder(Loan loan, Loan lentNow) throws MailException {
+		deliver(writeHandOverReminder(loan, lentNow));
+	}
+
 	void sendRequestEmail(Loan loan, RequestEvent.Kind kind) throws MailException {
 		deliver(writeRequestEmail(loan, kind));
 	}
@@ -69,8 +80,8 @@ class ReminderMailer {
 		deliver(writeLapseDigest(to, lapses));
 	}
 
-	void sendItemBack(AppUser to, Item item) throws MailException {
-		deliver(writeItemBack(to, item));
+	void sendItemBack(AppUser to, Item item, List<Loan> reservations) throws MailException {
+		deliver(writeItemBack(to, item, reservations));
 	}
 
 	private void deliver(Email mail) {
@@ -133,12 +144,51 @@ class ReminderMailer {
 		return mail(to, EmailList.LENT, subject, body);
 	}
 
+	// The day before a reservation begins (or on it): to its borrower,
+	Email writePickupReminder(Loan loan, Loan lentNow) {
+		AppUser to = loan.getBorrower();
+		Locale lang = to.getLocale();
+		String item = singleLine(loan.getItem().getName());
+		String owner = singleLine(loan.getItem().getOwner().getDisplayName());
+		String from = dates.format(loan.getStartDate(), lang);
+		String until = dates.format(loan.getDueDate(), lang);
+		String subject = messages.in(lang, "mail.pickup.subject", item, from);
+		if (lentNow != null && lentNow.isBorrowedBy(to.getId())) {
+			return mail(to, EmailList.BORROWED, subject, messages.in(lang, "mail.pickup.keep", item, owner, from, until));
+		}
+		// Not who has it: they may share no group.
+		String stillOut = lentNow == null ? "" : messages.in(lang, "mail.pickup.stillOut", owner);
+		return mail(to, EmailList.BORROWED, subject,
+				messages.in(lang, "mail.pickup.body", item, owner, from, until, stillOut));
+	}
+
+	// and to the owner, who may still have to get the thing back from someone else.
+	Email writeHandOverReminder(Loan loan, Loan lentNow) {
+		AppUser to = loan.getItem().getOwner();
+		Locale lang = to.getLocale();
+		String item = singleLine(loan.getItem().getName());
+		String borrower = singleLine(loan.getBorrowerDisplayName());
+		String from = dates.format(loan.getStartDate(), lang);
+		if (lentNow != null && lentNow.isBorrowedBy(loan.getBorrower().getId())) {
+			return mail(to, EmailList.LENT, messages.in(lang, "mail.handOver.subject", borrower, item, from),
+					messages.in(lang, "mail.handOver.keep", borrower, item, from, dates.format(loan.getDueDate(), lang)));
+		}
+		String stillOut = lentNow == null ? "" : messages.in(lang, "mail.handOver.stillOut",
+				singleLine(lentNow.getBorrowerDisplayName()), dates.format(lentNow.getDueDate(), lang));
+		return mail(to, EmailList.LENT, messages.in(lang, "mail.handOver.subject", borrower, item, from),
+				messages.in(lang, "mail.handOver.body", borrower, item, from, dates.format(loan.getDueDate(), lang),
+						stillOut));
+	}
+
 	// A new request goes to the owner, with the borrower's message, and so do its withdrawal and
 	// its lapse when the borrower caused it; an answer, or a lapse the owner caused, goes to the
 	// borrower.
 	Email writeRequestEmail(Loan loan, RequestEvent.Kind kind) {
 		String item = singleLine(loan.getItem().getName());
 		String owner = singleLine(loan.getItem().getOwner().getDisplayName());
+		if (loan.wasReserved() && kind != RequestEvent.Kind.APPROVED && loan.getStatus() != LoanStatus.ACTIVE) {
+			return writeReservationEmail(loan, kind, item, owner);
+		}
 		if (kind.toOwner()) {
 			AppUser to = loan.getItem().getOwner();
 			Locale lang = to.getLocale();
@@ -166,6 +216,11 @@ class ReminderMailer {
 			// One line, so a message can't fake the footer with its own "Stop them:" link.
 			String message = loan.getMessage() == null ? ""
 					: messages.in(lang, "mail.request.message", singleLine(loan.getMessage()));
+			if (loan.isForDays()) {
+				String days = dates.format(loan.getStartDate(), loan.getDueDate(), lang);
+				return mail(to, EmailList.REQUESTS, messages.in(lang, "mail.request.subject", borrower, item),
+						messages.in(lang, "mail.requestDays.body", borrower, item, days, message));
+			}
 			return mail(to, EmailList.REQUESTS, messages.in(lang, "mail.request.subject", borrower, item),
 					messages.in(lang, "mail.request.body", borrower, item, message));
 		}
@@ -194,6 +249,26 @@ class ReminderMailer {
 				messages.in(lang, "mail.declined.body", owner, item));
 	}
 
+	// What becomes of a request once the owner has agreed to its days.
+	private Email writeReservationEmail(Loan loan, RequestEvent.Kind kind, String item, String owner) {
+		AppUser to = kind.toOwner() ? loan.getItem().getOwner() : loan.getBorrower();
+		Locale lang = to.getLocale();
+		String days = dates.format(loan.getStartDate(), loan.getDueDate(), lang);
+		String other = kind.toOwner() ? singleLine(loan.getBorrowerDisplayName()) : owner;
+		String text = switch (kind) {
+			case RESERVED -> "mail.reserved";
+			case CALLED_OFF -> "mail.calledOff";
+			case WITHDRAWN -> "mail.reservationWithdrawn";
+			case LAPSED_TO_OWNER -> "mail.reservationLapsedOwner";
+			case LAPSED_TO_BORROWER -> "mail.reservationLapsedBorrower";
+			case DELETED_TO_OWNER -> "mail.reservationDeletedOwner";
+			case DELETED_TO_BORROWER -> "mail.reservationDeletedBorrower";
+			default -> throw new IllegalArgumentException("No email about a reservation for " + kind);
+		};
+		return mail(to, EmailList.REQUESTS, messages.in(lang, text + ".subject", other, item, days),
+				messages.in(lang, text + ".body", other, item, days));
+	}
+
 	// Several requests one leave, removal or deletion closed, for the same person. After a deleted
 	// account they are all with the one person who left, and the email says that instead of "you no
 	// longer share a group", without suggesting to ask them directly. One line each
@@ -213,11 +288,17 @@ class ReminderMailer {
 					toOwner ? loan.getBorrowerDisplayName() : loan.getItem().getOwner().getDisplayName());
 			if (toOwner) {
 				asOwner = true;
-				lines.append(messages.in(lang, "mail.lapsedDigest.ownerLine", other, item));
+				lines.append(loan.wasReserved()
+						? messages.in(lang, "mail.lapsedDigest.ownerReservation", other, item,
+								dates.format(loan.getStartDate(), loan.getDueDate(), lang))
+						: messages.in(lang, "mail.lapsedDigest.ownerLine", other, item));
 			}
 			else {
 				asBorrower = true;
-				lines.append(messages.in(lang, "mail.lapsedDigest.borrowerLine", other, item));
+				lines.append(loan.wasReserved()
+						? messages.in(lang, "mail.lapsedDigest.borrowerReservation", other, item,
+								dates.format(loan.getStartDate(), loan.getDueDate(), lang))
+						: messages.in(lang, "mail.lapsedDigest.borrowerLine", other, item));
 			}
 			if (lapse.kind() == RequestEvent.Kind.DELETED_TO_OWNER
 					|| lapse.kind() == RequestEvent.Kind.DELETED_TO_BORROWER) {
@@ -248,6 +329,10 @@ class ReminderMailer {
 		for (Loan loan : requests) {
 			String borrower = singleLine(loan.getBorrowerDisplayName());
 			String item = singleLine(loan.getItem().getName());
+			if (loan.isForDays()) {
+				item = messages.in(lang, "mail.requestDigest.itemForDays", item,
+						dates.format(loan.getStartDate(), loan.getDueDate(), lang));
+			}
 			lines.add(loan.getMessage() == null ? messages.in(lang, "mail.requestDigest.line", borrower, item)
 					: messages.in(lang, "mail.requestDigest.lineWithMessage", borrower, item,
 							singleLine(loan.getMessage())));
@@ -257,12 +342,15 @@ class ReminderMailer {
 	}
 
 	// For someone who asked to be told. Not who had it: they may share no group with that person.
-	Email writeItemBack(AppUser to, Item item) {
+	Email writeItemBack(AppUser to, Item item, List<Loan> reservations) {
 		Locale lang = to.getLocale();
 		String name = singleLine(item.getName());
 		String owner = singleLine(item.getOwner().getDisplayName());
 		return mail(to, EmailList.REQUESTS, messages.in(lang, "mail.itemBack.subject", name),
-				messages.in(lang, "mail.itemBack.body", name, owner, groupsUrl));
+				messages.in(lang, "mail.itemBack.body", name, owner, groupsUrl) + (reservations.isEmpty() ? ""
+						: "\n\n" + messages.in(lang, "mail.itemBack.reserved", reservations.stream()
+							.map(l -> dates.format(l.getStartDate(), l.getDueDate(), lang))
+							.collect(Collectors.joining(", ")))));
 	}
 
 	// Every email ends with a one-click link that turns off this kind of email, and a link to

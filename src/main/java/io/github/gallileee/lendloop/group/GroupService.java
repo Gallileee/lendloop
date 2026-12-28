@@ -6,6 +6,8 @@ import io.github.gallileee.lendloop.item.ItemRepository;
 import io.github.gallileee.lendloop.user.AppUserRepository;
 import io.github.gallileee.lendloop.web.RuleException;
 import java.time.Clock;
+import java.time.LocalDate;
+import java.time.ZoneId;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
@@ -87,16 +89,17 @@ public class GroupService {
 	@Transactional(readOnly = true)
 	public GroupPage page(Long groupId, Long userId, ItemFilter filter) {
 		GroupMember me = membership(groupId, userId);
+		LocalDate today = LocalDate.now(clock.withZone(ZoneId.systemDefault()));
 		Specification<Item> lendable = GroupItemSpecs.lendableInGroup(groupId);
 		List<Item> shown = new ArrayList<>(items.findAll(
-				lendable.and(GroupItemSpecs.matching(filter)).and(GroupItemSpecs.withOwner()), ITEM_ORDER));
+				lendable.and(GroupItemSpecs.matching(filter, today)).and(GroupItemSpecs.withOwner()), ITEM_ORDER));
 		SearchRank.bestFirst(shown, filter);
 		boolean similar = false;
 		if (shown.isEmpty() && !filter.text().isEmpty()) {
 			// Nothing has the typed words: try them with one wrong letter, among the things that
 			// pass the other filters. A second query only on a miss, and a group has tens of things.
 			shown = TypoMatch.similar(items.findAll(
-					lendable.and(GroupItemSpecs.matching(filter.withoutText())).and(GroupItemSpecs.withOwner()),
+					lendable.and(GroupItemSpecs.matching(filter.withoutText(), today)).and(GroupItemSpecs.withOwner()),
 					ITEM_ORDER), filter);
 			similar = !shown.isEmpty();
 		}

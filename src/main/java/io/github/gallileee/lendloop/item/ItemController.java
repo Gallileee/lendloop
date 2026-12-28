@@ -15,6 +15,7 @@ import java.util.List;
 import java.util.Optional;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.dao.PessimisticLockingFailureException;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.stereotype.Controller;
 import org.springframework.ui.Model;
@@ -81,7 +82,7 @@ public class ItemController {
 		model.addAttribute("loans", loanService.stateFor(items, me.id()));
 		model.addAttribute("today", dates.today());
 		// For the "Lend to someone" form on items that are at home.
-		model.addAttribute("dueDates", loanService.dueDateRange());
+		model.addAttribute("dueDates", loanService.dueDateRanges(items.stream().map(Item::getId).toList()));
 		model.addAttribute("outsiderNames", loanService.outsiderNamesOf(me.id()));
 		return "items/list";
 	}
@@ -258,6 +259,14 @@ public class ItemController {
 		}
 		catch (ItemService.ItemLentOutException e) {
 			redirect.addFlashAttribute("error", messages.text("item.flash.lentOut"));
+			return "redirect:/items";
+		}
+		catch (PessimisticLockingFailureException e) {
+			redirect.addFlashAttribute("error", messages.text("loan.rule.tryAgain"));
+			return "redirect:/items";
+		}
+		catch (ItemService.ItemReservedException e) {
+			redirect.addFlashAttribute("error", messages.text("item.flash.reserved"));
 			return "redirect:/items";
 		}
 		redirect.addFlashAttribute("message", messages.text("item.flash.deleted"));

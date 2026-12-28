@@ -2,6 +2,7 @@ package io.github.gallileee.lendloop.item;
 
 import io.github.gallileee.lendloop.book.Isbn;
 import io.github.gallileee.lendloop.user.AppUserRepository;
+import io.github.gallileee.lendloop.web.Dates;
 import java.util.List;
 import java.util.UUID;
 import org.springframework.data.domain.PageRequest;
@@ -22,11 +23,13 @@ public class ItemService {
 	private final ItemRepository items;
 	private final AppUserRepository users;
 	private final ItemPhotoRepository photos;
+	private final Dates dates;
 
-	public ItemService(ItemRepository items, AppUserRepository users, ItemPhotoRepository photos) {
+	public ItemService(ItemRepository items, AppUserRepository users, ItemPhotoRepository photos, Dates dates) {
 		this.items = items;
 		this.users = users;
 		this.photos = photos;
+		this.dates = dates;
 	}
 
 	// One page of My things; pages count from 1, also when nothing matches. `total` counts all the
@@ -37,7 +40,7 @@ public class ItemService {
 	// A page outside the range shows the nearest one.
 	@Transactional(readOnly = true)
 	public MyThings search(Long ownerId, MyThingsFilter filter, int page) {
-		Specification<Item> wanted = MyThingsSpecs.ownedBy(ownerId).and(MyThingsSpecs.matching(filter));
+		Specification<Item> wanted = MyThingsSpecs.ownedBy(ownerId).and(MyThingsSpecs.matching(filter, dates.today()));
 		long total = items.countByOwnerId(ownerId);
 		long matching = filter.isActive() ? items.count(wanted) : total;
 		int pages = (int) Math.max(1, (matching + PAGE_SIZE - 1) / PAGE_SIZE);
@@ -118,8 +121,16 @@ public class ItemService {
 	@Transactional
 	public void delete(Long id, Long ownerId) {
 		Item item = getOwned(id, ownerId);
+		// Locked, so it can't be lent or promised at the same moment. Its open loans first, in the order in
+		// which LoanService locks them, because deleting the item deletes them too.
+		items.lockOpenLoans(id);
+		items.findAndLock(id);
 		if (items.isLentOut(id)) {
 			throw new ItemLentOutException();
+		}
+		// Someone counts on it: they have to be told first.
+		if (items.isReserved(id, dates.today())) {
+			throw new ItemReservedException();
 		}
 		items.delete(item);
 	}
@@ -128,6 +139,13 @@ public class ItemService {
 
 		ItemLentOutException() {
 			super("A lent-out item can't be deleted");
+		}
+	}
+
+	public static class ItemReservedException extends RuntimeException {
+
+		ItemReservedException() {
+			super("A reserved item can't be deleted");
 		}
 	}
 

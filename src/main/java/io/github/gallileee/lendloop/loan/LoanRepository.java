@@ -24,6 +24,39 @@ public interface LoanRepository extends JpaRepository<Loan, Long> {
 			where l.id = :id""")
 	Optional<Loan> findWithParties(Long id);
 
+	// What takes an item now or later: lent out, or reserved. By their first day; what is out has none.
+	@Query("""
+			select l from Loan l left join fetch l.borrower
+			where l.item.id in :itemIds and l.status in ('ACTIVE', 'RESERVED')
+			order by case when l.status = 'ACTIVE' then 0 else 1 end, l.startDate, l.id""")
+	List<Loan> findTaking(Collection<Long> itemIds);
+
+	// Requests and reservations whose last day is before the given one.
+	@Query("select l.id from Loan l where l.status in ('REQUESTED', 'RESERVED') and l.startDate is not null and l.dueDate < :day order by l.id")
+	List<Long> findPast(LocalDate day);
+
+	// The same for one person's request for one thing.
+	@Query("""
+			select l.id from Loan l where l.item.id = :itemId and l.borrower.id = :borrowerId
+			and l.status = 'REQUESTED' and l.startDate is not null and l.dueDate < :day""")
+	List<Long> findPastRequest(Long itemId, Long borrowerId, LocalDate day);
+
+	// Reservations that begin by the given day and that nobody was reminded of (Loan.pickupReminderDueOn).
+	@Query("""
+			select l from Loan l join fetch l.item i join fetch i.owner join fetch l.borrower
+			where l.status = 'RESERVED' and l.startDate <= :day and l.lastReminderOn is null
+			order by l.startDate, l.id""")
+	List<Loan> findReservedFrom(LocalDate day);
+
+	@Transactional
+	@Modifying
+	@Query("update Loan l set l.lastReminderOn = :day where l.id = :id and l.status = 'RESERVED'")
+	void recordPickupReminder(Long id, LocalDate day);
+
+	// Whether this is a loan or a request of theirs, on either side. Only the answer is loaded.
+	@Query("select count(l) > 0 from Loan l left join l.borrower b where l.id = :id and (b.id = :userId or l.item.owner.id = :userId)")
+	boolean concerns(Long id, Long userId);
+
 	// Without joins, because PostgreSQL can't lock the empty side of a left join; findWithParties
 	// afterwards loads the rest. It must be the transaction's first read of the loan, so that what
 	// was waited for is seen.
@@ -38,6 +71,9 @@ public interface LoanRepository extends JpaRepository<Loan, Long> {
 	// Empty for someone else's item and for a loan to someone outside the app.
 	@Query("select l.borrower.id from Loan l where l.id = :id and l.item.owner.id = :ownerId")
 	Optional<Long> findBorrowerId(Long id, Long ownerId);
+
+	@Query("select l.item.id from Loan l where l.id = :id and l.item.owner.id = :ownerId")
+	Optional<Long> findItemId(Long id, Long ownerId);
 
 	// Loans of things I own, in the given statuses.
 	@Query("""
@@ -72,19 +108,23 @@ public interface LoanRepository extends JpaRepository<Loan, Long> {
 	@Query("select count(l) from Loan l where l.item.id = :itemId and l.status in ('ACTIVE', 'RETURNED')")
 	long countLoansOfItem(Long itemId);
 
-	@Query("select l from Loan l left join fetch l.borrower where l.item.id in :itemIds and l.status = 'ACTIVE'")
-	List<Loan> findActiveForItems(Collection<Long> itemIds);
-
 	@Query("select l.item.id from Loan l where l.borrower.id = :borrowerId and l.status = 'REQUESTED'")
 	List<Long> findItemIdsRequestedBy(Long borrowerId);
 
-	// Open requests where one of these users is the borrower or the item's owner. Requests always
-	// have a borrower in the app (outside borrowers are lent to directly), so the join is inner.
+	// Open requests and reservations where one of these users is the borrower or the item's owner. They
+	// always have a borrower in the app (outside borrowers are lent to directly), so the join is inner.
 	@Query("""
 			select l from Loan l join fetch l.item i join fetch i.owner o join fetch l.borrower b
-			where l.status = 'REQUESTED' and (b.id in :userIds or o.id in :userIds)
+			where l.status in ('REQUESTED', 'RESERVED') and (b.id in :userIds or o.id in :userIds)
 			order by l.id""")
 	List<Loan> findOpenRequestsInvolving(Collection<Long> userIds);
+
+	// Only their ids, for a caller that locks each before it changes it.
+	@Query("""
+			select l.id from Loan l
+			where l.status in ('REQUESTED', 'RESERVED') and (l.borrower.id in :userIds or l.item.owner.id in :userIds)
+			order by l.id""")
+	List<Long> findOpenRequestIdsInvolving(Collection<Long> userIds);
 
 	boolean existsByItemIdAndStatus(Long itemId, LoanStatus status);
 
@@ -121,7 +161,7 @@ public interface LoanRepository extends JpaRepository<Loan, Long> {
 	@Modifying(flushAutomatically = true, clearAutomatically = true)
 	@Query("""
 			update Loan l set l.borrower = null, l.borrowerDeleted = true, l.message = null,
-			l.lastReminderOn = null, l.ownerEmailedAt = null,
+			l.lastReminderOn = null, l.ownerEmailedAt = null, l.startDate = null, l.reservedAt = null,
 			l.requestedAt = :lentOn, l.decidedAt = :lentOn, l.returnedAt = :returnedOn
 			where l.id = :id""")
 	void forgetBorrower(Long id, Instant lentOn, Instant returnedOn);
@@ -153,8 +193,9 @@ public interface LoanRepository extends JpaRepository<Loan, Long> {
 	// What waits for this owner's answer: borrow requests, and borrowers asking for more time.
 	@Query("""
 			select count(l) from Loan l
-			where l.item.owner.id = :ownerId and (l.status = 'REQUESTED' or l.extensionStatus = 'OPEN')""")
-	long countOpenRequestsFor(Long ownerId);
+			where l.item.owner.id = :ownerId and (l.extensionStatus = 'OPEN'
+			or (l.status = 'REQUESTED' and (l.dueDate is null or l.dueDate >= :today)))""")
+	long countOpenRequestsFor(Long ownerId, LocalDate today);
 
 	// Lent and not yet returned between the user and another account, in either direction. Loans
 	// to people outside the app are the owner's own notes and aren't counted.

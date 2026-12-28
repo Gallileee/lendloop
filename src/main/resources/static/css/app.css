@@ -412,3 +412,10 @@ a.status { text-decoration: none; }
 .wanted .ask-form > .alert { margin: 0; }
 /* The item an answer or its email links to. */
 .item:target { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+
+/* Reservations: the days on a thing, and the two days in the form that asks for it. */
+.reservations { margin: 4px 0 0; display: flex; flex-wrap: wrap; gap: 0 12px; }
+.days { margin: 0; padding: 0; border: 0; min-width: 0; display: flex; flex-wrap: wrap; gap: 8px 16px; }
+.days legend { padding: 0; margin-bottom: 4px; font-weight: 600; }
+.days legend .muted { font-weight: 400; }
+.days label { font-weight: 400; }

@@ -7,6 +7,7 @@ import io.github.gallileee.lendloop.mail.Mailer;
 import io.github.gallileee.lendloop.user.AppUser;
 import io.github.gallileee.lendloop.user.AppUserRepository;
 import io.github.gallileee.lendloop.user.EmailList;
+import java.util.List;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.mail.MailException;
@@ -63,6 +64,6 @@ class ReturnWatchEmails {
 				|| !members.shareAGroup(userId, item.getOwner().getId())) {
 			return;
 		}
-		mailer.sendItemBack(to, item);
+		mailer.sendItemBack(to, item, loans.findTaking(List.of(itemId)));
 	}
 }

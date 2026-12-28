@@ -3,11 +3,13 @@ package io.github.gallileee.lendloop.calendar;
 import io.github.gallileee.lendloop.group.InviteTokens;
 import io.github.gallileee.lendloop.loan.Loan;
 import io.github.gallileee.lendloop.loan.LoanService;
+import io.github.gallileee.lendloop.loan.LoanStatus;
 import io.github.gallileee.lendloop.user.AppUser;
 import io.github.gallileee.lendloop.user.AppUserRepository;
 import io.github.gallileee.lendloop.web.Messages;
 import java.net.URI;
 import java.time.Clock;
+import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
@@ -55,7 +57,8 @@ public class CalendarService {
 		users.setCalendarToken(userId, null);
 	}
 
-	// The calendar behind a link: what the user has borrowed and lent out right now, in the language
+	// The calendar behind a link: what the user has borrowed and lent out right now, on its due date, and
+	// what is reserved, over its days, in the language
 	// of their emails. Empty if nobody has that link.
 	@Transactional(readOnly = true)
 	public Optional<String> calendarFor(String token) {
@@ -74,13 +77,22 @@ public class CalendarService {
 			events.add(event(loan, messages.in(locale, "calendar.comesBack", loan.getItem().getName(),
 					loan.getBorrowerDisplayName()), locale));
 		}
+		for (Loan loan : active.reserved()) {
+			events.add(event(loan, messages.in(locale, "calendar.reserved", loan.getItem().getName(),
+					loan.getItem().getOwner().getDisplayName()), locale));
+		}
+		for (Loan loan : active.promised()) {
+			events.add(event(loan, messages.in(locale, "calendar.promised", loan.getItem().getName(),
+					loan.getBorrowerDisplayName()), locale));
+		}
 		return ICalendar.write(messages.in(locale, "calendar.name"), events, clock.instant());
 	}
 
 	private ICalendar.Event event(Loan loan, String summary, Locale locale) {
 		// Unique across servers and the same on every fetch, so the event isn't duplicated.
 		String uid = "loan-" + loan.getId() + "@" + URI.create(baseUrl).getHost();
-		return new ICalendar.Event(uid, loan.getDueDate(), summary,
+		LocalDate from = loan.getStatus() == LoanStatus.RESERVED ? loan.getStartDate() : loan.getDueDate();
+		return new ICalendar.Event(uid, from, loan.getDueDate(), summary,
 				messages.in(locale, "calendar.details", baseUrl + "/loans"));
 	}
 }

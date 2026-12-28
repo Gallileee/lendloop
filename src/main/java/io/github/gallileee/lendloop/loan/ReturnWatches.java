@@ -6,7 +6,9 @@ import io.github.gallileee.lendloop.item.ItemRepository;
 import io.github.gallileee.lendloop.user.AppUser;
 import io.github.gallileee.lendloop.user.AppUserRepository;
 import io.github.gallileee.lendloop.user.EmailList;
+import io.github.gallileee.lendloop.web.Dates;
 import java.time.Clock;
+import java.time.LocalDate;
 import java.util.Collection;
 import java.util.List;
 import java.util.Set;
@@ -30,16 +32,18 @@ public class ReturnWatches {
 	private final AppUserRepository users;
 	private final GroupMemberRepository members;
 	private final Clock clock;
+	private final Dates dates;
 	private final ApplicationEventPublisher events;
 
 	ReturnWatches(ReturnWatchRepository watches, LoanRepository loans, ItemRepository items, AppUserRepository users,
-			GroupMemberRepository members, Clock clock, ApplicationEventPublisher events) {
+			GroupMemberRepository members, Clock clock, Dates dates, ApplicationEventPublisher events) {
 		this.watches = watches;
 		this.loans = loans;
 		this.items = items;
 		this.users = users;
 		this.members = members;
 		this.clock = clock;
+		this.dates = dates;
 		this.events = events;
 	}
 
@@ -101,10 +105,17 @@ public class ReturnWatches {
 		return Set.copyOf(watches.findItemIdsWatchedBy(userId));
 	}
 
-	// MANDATORY: in the transaction that marks the loan returned and holds its lock, so the entries
+	// The item came back, or a reservation of it ended. While someone else has it, or has it reserved from
+	// today, everyone goes on waiting.
+	//
+	// MANDATORY: in the transaction that changed the loan and holds its lock, so the entries
 	// are gone exactly when the emails are sent, and two clicks can't send them twice.
 	@Transactional(propagation = Propagation.MANDATORY)
 	void itemReturned(Long itemId) {
+		LocalDate today = dates.today();
+		if (loans.findTaking(List.of(itemId)).stream().anyMatch(l -> l.takes(today, today, today))) {
+			return;
+		}
 		List<Long> waiting = watches.findUserIdsWaitingFor(itemId);
 		if (!waiting.isEmpty()) {
 			watches.deleteByItemId(itemId);

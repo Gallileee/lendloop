@@ -54,12 +54,22 @@ public class Loan {
 
 	private String message;
 
+	// The first day of a request for certain days; null for one that means "now". dueDate is then the
+	// last day, also while it is only a request.
+	@Column(name = "start_date")
+	private LocalDate startDate;
+
 	@Column(name = "due_date")
 	private LocalDate dueDate;
+
+	// When the owner agreed to those days. Stays when the reservation ends.
+	@Column(name = "reserved_at")
+	private Instant reservedAt;
 
 	@Column(name = "requested_at", nullable = false)
 	private Instant requestedAt;
 
+	// When the owner answered; for a thing that was reserved, when it was handed over.
 	@Column(name = "decided_at")
 	private Instant decidedAt;
 
@@ -114,6 +124,13 @@ public class Loan {
 		syncUniquenessKeys();
 	}
 
+	// A request for certain days.
+	public Loan(Item item, AppUser borrower, String message, LocalDate from, LocalDate until, Instant now) {
+		this(item, borrower, message, now);
+		this.startDate = from;
+		this.dueDate = until;
+	}
+
 	// A loan to someone outside the app. Nobody can answer a request, so it starts ACTIVE.
 	public static Loan toOutsider(Item item, String borrowerName, LocalDate dueDate, Instant now) {
 		Loan loan = new Loan();
@@ -134,21 +151,55 @@ public class Loan {
 		moveTo(LoanStatus.ACTIVE);
 	}
 
+	// The owner agrees to the days that were asked for.
+	public void reserve(Instant now) {
+		requireStatus(LoanStatus.REQUESTED, "loan.rule.alreadyAnswered");
+		this.decidedAt = now;
+		this.reservedAt = now;
+		moveTo(LoanStatus.RESERVED);
+	}
+
+	public void handOver(Instant now) {
+		requireStatus(LoanStatus.RESERVED, "loan.rule.notReserved");
+		this.decidedAt = now;
+		moveTo(LoanStatus.ACTIVE);
+	}
+
+	// The owner takes back their word.
+	public void callOff(Instant now) {
+		requireStatus(LoanStatus.RESERVED, "loan.rule.notReserved");
+		this.decidedAt = now;
+		moveTo(LoanStatus.CANCELLED);
+	}
+
+	public void expire(Instant now) {
+		if (status != LoanStatus.RESERVED) {
+			requireStatus(LoanStatus.REQUESTED, "loan.rule.alreadyAnswered");
+		}
+		this.decidedAt = now;
+		moveTo(LoanStatus.EXPIRED);
+	}
+
 	public void decline(Instant now) {
 		requireStatus(LoanStatus.REQUESTED, "loan.rule.alreadyAnswered");
 		this.decidedAt = now;
 		moveTo(LoanStatus.DECLINED);
 	}
 
+	// The borrower doesn't want it any more, also after the owner agreed.
 	public void cancel(Instant now) {
-		requireStatus(LoanStatus.REQUESTED, "loan.rule.cannotWithdraw");
+		if (status != LoanStatus.RESERVED) {
+			requireStatus(LoanStatus.REQUESTED, "loan.rule.cannotWithdraw");
+		}
 		this.decidedAt = now;
 		moveTo(LoanStatus.CANCELLED);
 	}
 
-	// Closes a request whose borrower and owner no longer share a group (LapsedRequests).
+	// Closes a request or a reservation whose borrower and owner no longer share a group (LapsedRequests).
 	public void lapse(Instant now) {
-		requireStatus(LoanStatus.REQUESTED, "loan.rule.alreadyAnswered");
+		if (status != LoanStatus.RESERVED) {
+			requireStatus(LoanStatus.REQUESTED, "loan.rule.alreadyAnswered");
+		}
 		this.decidedAt = now;
 		moveTo(LoanStatus.LAPSED);
 	}
@@ -233,6 +284,37 @@ public class Loan {
 		return status == LoanStatus.ACTIVE && dueDate.isBefore(today);
 	}
 
+	// Whether it is for certain days rather than for now.
+	public boolean isForDays() {
+		return startDate != null;
+	}
+
+	// The owner agreed to it as a reservation, whatever became of it.
+	public boolean wasReserved() {
+		return reservedAt != null;
+	}
+
+	// Whether this loan takes the item on one of these days, both ends included. What is out is out
+	// from now until its due date, or, once that has passed, at least until today.
+	public boolean takes(LocalDate from, LocalDate until, LocalDate today) {
+		return switch (status) {
+			case ACTIVE -> !from.isAfter(takenUntil(today));
+			case RESERVED -> !from.isAfter(dueDate) && !until.isBefore(startDate);
+			default -> false;
+		};
+	}
+
+	// The last day on which nobody else can have it.
+	public LocalDate takenUntil(LocalDate today) {
+		return status == LoanStatus.ACTIVE && dueDate.isBefore(today) ? today : dueDate;
+	}
+
+	// Both sides hear once that a reservation begins: the day before, or on the first run after that.
+	public boolean pickupReminderDueOn(LocalDate today) {
+		return status == LoanStatus.RESERVED && lastReminderOn == null && !startDate.isAfter(today.plusDays(1))
+				&& !dueDate.isBefore(today);
+	}
+
 	// How many days after the due date it came back, if that was on the given day; 0 means on time.
 	// The due day itself is on time.
 	public long daysLate(LocalDate returnedOn) {
@@ -308,6 +390,14 @@ public class Loan {
 		return message;
 	}
 
+	public LocalDate getStartDate() {
+		return startDate;
+	}
+
+	public Instant getReservedAt() {
+		return reservedAt;
+	}
+
 	public LocalDate getDueDate() {
 		return dueDate;
 	}
@@ -348,8 +438,14 @@ public class Loan {
 		return ownerEmailedAt;
 	}
 
-	// Whether the owner heard about this request by email, and so should hear if it is withdrawn.
+	// Whether the owner was emailed about this request.
 	public boolean wasOwnerEmailed() {
 		return ownerEmailedAt != null;
+	}
+
+	// Whether the owner knows about this request, and so should hear if it is withdrawn: they were
+	// emailed about it, or agreed to it.
+	public boolean isKnownToOwner() {
+		return ownerEmailedAt != null || wasReserved();
 	}
 }
