@@ -214,6 +214,9 @@ public class LoanService {
 	@Transactional
 	public Loan handOver(Long loanId, Long ownerId) {
 		waitForBorrower(loanId, ownerId);
+		// Another loan may end here, so all the open ones of the item are locked, in the order in which
+		// deleting the item does it.
+		loans.findItemId(loanId, ownerId).ifPresent(items::lockOpenLoans);
 		lock(loanId, ownerId);
 		Loan loan = asOwner(loanId, ownerId);
 		if (loan.getStatus() == LoanStatus.RESERVED) {

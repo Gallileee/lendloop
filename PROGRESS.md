@@ -6,6 +6,8 @@
 
 A reservation is a `loan` row with the new status `RESERVED` (V27: `start_date`, `reserved_at`). Everything that takes an item for some days locks the item's row and asks `LoanService.whatTakes`. Locks go user, loan, item, always in this order. Declining, withdrawing and closing with a group now lock the loan too, because a reservation can be handed over at the same moment, and `Loan` writes every column.
 
+An independent tester found eleven problems, all fixed with a test each: the exact time of a reservation stayed on the loan after its borrower deleted the account (now a check in V27 too), a thing reserved from today still took requests for now, "Handed over" was offered when it could only fail, deleting an item while a request was approved deadlocked on PostgreSQL. A random model of 5,000 steps and 50 seconds of eight threads on PostgreSQL found no day with two people; where two changes still wait for each other (once in thousands), the page says to try again.
+
 Not done: reservations for people outside the app, a word to those whose days went to someone else, a waiting list.
 
 ## 2026-12-28: Compiled template expressions

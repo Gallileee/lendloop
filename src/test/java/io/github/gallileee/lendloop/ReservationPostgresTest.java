@@ -24,6 +24,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.RepeatedTest;
 import org.junit.jupiter.api.Test;
@@ -77,6 +78,27 @@ class ReservationPostgresTest {
 			people.add(id);
 		}
 		tent = items.save(new Item(alex, "Tent", null, Category.OUTDOOR, true));
+	}
+
+	// The database is shared with the other PostgreSQL tests. The loans go with the tent.
+	@AfterEach
+	void leaveNoLoansBehind() {
+		if (items.existsById(tent.getId())) {
+			items.deleteById(tent.getId());
+		}
+	}
+
+	// Another reservation's loan ends when its borrower keeps the thing, so three rows are locked here.
+	@RepeatedTest(5)
+	void handingOverToWhoHasItWhileItIsReturnedOrDeletedDoesNotDeadlock() throws Exception {
+		Loan next = loanService.request(tent.getId(), people.get(0), null, today.plusDays(3), today.plusDays(6));
+		loanService.approve(next.getId(), owner, null);
+		Loan now = loanService.request(tent.getId(), people.get(0), null);
+		loanService.approve(now.getId(), owner, today.plusDays(2));
+		atOnce(List.of(() -> loanService.handOver(next.getId(), owner), () -> loanService.markReturned(now.getId(), owner),
+				() -> loanService.cancel(next.getId(), people.get(0))));
+		assertThat(loans.findById(now.getId()).orElseThrow().getStatus()).isEqualTo(LoanStatus.RETURNED);
+		assertThat(loans.findById(next.getId()).orElseThrow().getStatus()).isIn(LoanStatus.ACTIVE, LoanStatus.CANCELLED);
 	}
 
 	// Runs them all at the same moment and gives how many went through; the others must be told why.

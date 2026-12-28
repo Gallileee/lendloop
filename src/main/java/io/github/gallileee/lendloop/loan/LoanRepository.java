@@ -72,6 +72,9 @@ public interface LoanRepository extends JpaRepository<Loan, Long> {
 	@Query("select l.borrower.id from Loan l where l.id = :id and l.item.owner.id = :ownerId")
 	Optional<Long> findBorrowerId(Long id, Long ownerId);
 
+	@Query("select l.item.id from Loan l where l.id = :id and l.item.owner.id = :ownerId")
+	Optional<Long> findItemId(Long id, Long ownerId);
+
 	// Loans of things I own, in the given statuses.
 	@Query("""
 			select l from Loan l join fetch l.item i left join fetch l.borrower b
