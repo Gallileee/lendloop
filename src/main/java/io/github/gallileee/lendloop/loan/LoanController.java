@@ -4,6 +4,7 @@ import io.github.gallileee.lendloop.security.AppUserDetails;
 import io.github.gallileee.lendloop.web.Dates;
 import io.github.gallileee.lendloop.web.Messages;
 import java.time.LocalDate;
+import java.util.Arrays;
 import java.util.function.Supplier;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.dao.OptimisticLockingFailureException;
@@ -42,16 +43,25 @@ public class LoanController {
 		model.addAttribute("overview", overview);
 		model.addAttribute("extensionRanges", loanService.extensionRanges(overview.borrowed()));
 		model.addAttribute("today", dates.today());
-		model.addAttribute("dueDates", loanService.dueDateRange());
+		model.addAttribute("clashes", loanService.clashes(overview.incomingRequests()));
+		model.addAttribute("dueDates", loanService.dueDateRanges(
+				overview.incomingRequests().stream().map(l -> l.getItem().getId()).distinct().toList()));
 		return "loans/list";
 	}
 
+	// With from and until: a request for those days.
 	@PostMapping
 	String request(@AuthenticationPrincipal AppUserDetails me, @RequestParam Long itemId,
 			@RequestParam(required = false) String message, @RequestParam(required = false) Long groupId,
+			@RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from,
+			@RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate until,
 			RedirectAttributes redirect) {
 		return run(redirect, backTo(groupId), "loan.rule.alreadyAsked", () -> {
-			Loan loan = loanService.request(itemId, me.id(), message);
+			Loan loan = loanService.request(itemId, me.id(), message, from, until);
+			if (loan.isForDays()) {
+				return messages.text("loan.flash.askedForDays", loan.getItem().getOwner().getDisplayName(),
+						loan.getItem().getName(), dates.local(from, until));
+			}
 			return messages.text("loan.flash.asked", loan.getItem().getOwner().getDisplayName(), loan.getItem().getName());
 		});
 	}
@@ -60,7 +70,27 @@ public class LoanController {
 	String approve(@AuthenticationPrincipal AppUserDetails me, @PathVariable Long id,
 			@RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate dueDate,
 			RedirectAttributes redirect) {
-		return run(redirect, "redirect:/loans", "loan.rule.alreadyLent", () -> lent(loanService.approve(id, me.id(), dueDate)));
+		return run(redirect, "redirect:/loans", "loan.rule.alreadyLent", () -> {
+			Loan loan = loanService.approve(id, me.id(), dueDate);
+			return loan.getStatus() == LoanStatus.RESERVED
+					? messages.text("loan.flash.reserved", loan.getItem().getName(), loan.getBorrowerDisplayName(),
+							dates.local(loan.getStartDate(), loan.getDueDate()))
+					: lent(loan);
+		});
+	}
+
+	@PostMapping("/{id}/hand-over")
+	String handOver(@AuthenticationPrincipal AppUserDetails me, @PathVariable Long id, RedirectAttributes redirect) {
+		return run(redirect, "redirect:/loans", "loan.rule.alreadyLent", () -> lent(loanService.handOver(id, me.id())));
+	}
+
+	// By the owner; the borrower uses cancel.
+	@PostMapping("/{id}/call-off")
+	String callOff(@AuthenticationPrincipal AppUserDetails me, @PathVariable Long id, RedirectAttributes redirect) {
+		return run(redirect, "redirect:/loans", null, () -> {
+			Loan loan = loanService.callOff(id, me.id());
+			return messages.text("loan.flash.calledOff", loan.getItem().getName(), loan.getBorrowerDisplayName());
+		});
 	}
 
 	// From the My things page: the owner lends an item to someone who isn't on Lendloop.
@@ -85,7 +115,8 @@ public class LoanController {
 	String cancel(@AuthenticationPrincipal AppUserDetails me, @PathVariable Long id, RedirectAttributes redirect) {
 		return run(redirect, "redirect:/loans", null, () -> {
 			Loan loan = loanService.cancel(id, me.id());
-			return messages.text("loan.flash.withdrew", loan.getItem().getName());
+			return messages.text(loan.wasReserved() ? "loan.flash.withdrewReservation" : "loan.flash.withdrew",
+					loan.getItem().getName());
 		});
 	}
 
@@ -176,7 +207,9 @@ public class LoanController {
 			redirect.addFlashAttribute("message", action.get());
 		}
 		catch (LoanRuleException e) {
-			redirect.addFlashAttribute("error", messages.text(e));
+			redirect.addFlashAttribute("error", messages.text(e.getCodes()[0], Arrays.stream(e.getArguments())
+				.map(arg -> arg instanceof LocalDate day ? dates.local(day) : arg)
+				.toArray()));
 		}
 		// The loan was deleted between reading and changing it, with the account of the other person.
 		catch (OptimisticLockingFailureException e) {

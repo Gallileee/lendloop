@@ -4,6 +4,7 @@ import io.github.gallileee.lendloop.mail.Mailer;
 import io.github.gallileee.lendloop.user.EmailList;
 import io.github.gallileee.lendloop.web.Dates;
 import java.time.LocalDate;
+import java.util.List;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.mail.MailException;
@@ -16,6 +17,9 @@ import org.springframework.stereotype.Component;
 // borrower's reminders instead (due tomorrow, then overdue weekly), to pass on in person.
 // Each user chooses which of these they get on the Settings page, and nobody is emailed before
 // confirming their address (AppUser.mayBeEmailed).
+//
+// A reservation reminds both sides once, the day before it begins (Loan.pickupReminderDueOn), and closes
+// by itself when its last day has passed.
 //
 // Each handled loan is recorded right away, so a crash halfway through or a second run the
 // same day doesn't send it twice. A failed borrower email is not recorded and is tried again
@@ -31,9 +35,11 @@ class LoanReminderJob {
 	private final LoanRepository loans;
 	private final ReminderMailer mailer;
 	private final Dates dates;
+	private final LoanService loanService;
 
-	LoanReminderJob(LoanRepository loans, ReminderMailer mailer, Dates dates) {
+	LoanReminderJob(LoanRepository loans, LoanService loanService, ReminderMailer mailer, Dates dates) {
 		this.loans = loans;
+		this.loanService = loanService;
 		this.mailer = mailer;
 		this.dates = dates;
 	}
@@ -41,12 +47,49 @@ class LoanReminderJob {
 	// "-" turns it off (the tests do, and call sendReminders themselves).
 	@Scheduled(cron = "${lendloop.reminders.cron}")
 	void runDaily() {
+		log.info("Closed {} request(s) and reservation(s) whose days have passed", loanService.expirePast());
 		sendReminders(dates.today());
+	}
+
+	private int sendPickupReminders(LocalDate today) {
+		int sent = 0;
+		for (Loan listed : loans.findReservedFrom(today.plusDays(1))) {
+			sent += remindOf(listed.getId(), today, true) + remindOf(listed.getId(), today, false);
+			loans.recordPickupReminder(listed.getId(), today);
+		}
+		return sent;
+	}
+
+	// One side of a reservation. It is read again, because an email before this one may have taken a while
+	// and it may be called off by now. A failed email is only logged: the other side's was sent.
+	private int remindOf(Long loanId, LocalDate today, boolean borrower) {
+		Loan loan = loans.findWithParties(loanId).filter(l -> l.pickupReminderDueOn(today)).orElse(null);
+		if (loan == null || !(borrower ? loan.getBorrower().mayBeEmailed(EmailList.BORROWED)
+				: loan.getItem().getOwner().mayBeEmailed(EmailList.LENT))) {
+			return 0;
+		}
+		try {
+			if (borrower) {
+				mailer.sendPickupReminder(loan);
+			}
+			else {
+				Loan lentNow = loans.findTaking(List.of(loan.getItem().getId())).stream()
+					.filter(l -> l.getStatus() == LoanStatus.ACTIVE)
+					.findFirst()
+					.orElse(null);
+				mailer.sendHandOverReminder(loan, lentNow);
+			}
+			return 1;
+		}
+		catch (MailException ex) {
+			log.warn("Could not send the reminder of reservation {}: {}", loanId, Mailer.reason(ex));
+			return 0;
+		}
 	}
 
 	// Returns how many emails were sent.
 	int sendReminders(LocalDate today) {
-		int sent = 0;
+		int sent = sendPickupReminders(today);
 		for (Loan listed : loans.findActiveDueBy(today.plusDays(1))) {
 			Loan loan = stillDue(listed, today);
 			if (loan == null) {

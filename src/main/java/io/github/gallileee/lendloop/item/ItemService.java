@@ -118,8 +118,14 @@ public class ItemService {
 	@Transactional
 	public void delete(Long id, Long ownerId) {
 		Item item = getOwned(id, ownerId);
+		// Locked, so it can't be lent or promised at the same moment (LoanService locks it too).
+		items.findAndLock(id);
 		if (items.isLentOut(id)) {
 			throw new ItemLentOutException();
+		}
+		// Someone counts on it: they have to be told first.
+		if (items.isReserved(id)) {
+			throw new ItemReservedException();
 		}
 		items.delete(item);
 	}
@@ -128,6 +134,13 @@ public class ItemService {
 
 		ItemLentOutException() {
 			super("A lent-out item can't be deleted");
+		}
+	}
+
+	public static class ItemReservedException extends RuntimeException {
+
+		ItemReservedException() {
+			super("A reserved item can't be deleted");
 		}
 	}
 

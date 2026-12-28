@@ -36,4 +36,7 @@ public interface ItemRepository extends JpaRepository<Item, Long>, JpaSpecificat
 
 	@Query("select count(l) > 0 from Loan l where l.item.id = :itemId and l.status = 'ACTIVE'")
 	boolean isLentOut(Long itemId);
+
+	@Query("select count(l) > 0 from Loan l where l.item.id = :itemId and l.status = 'RESERVED'")
+	boolean isReserved(Long itemId);
 }

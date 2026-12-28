@@ -55,6 +55,15 @@ public class Dates {
 		return LanguageResolver.CZECH.equals(locale) ? DAY_CS.format(date) : DAY.format(date);
 	}
 
+	// Days from the first to the last: "10 Jul 2027 – 20 Jul 2027", or just the one.
+	public String format(LocalDate from, LocalDate until, Locale locale) {
+		return from.equals(until) ? format(from, locale) : format(from, locale) + " – " + format(until, locale);
+	}
+
+	public String local(LocalDate from, LocalDate until) {
+		return from.equals(until) ? local(from) : local(from) + " – " + local(until);
+	}
+
 	// In the current request's language; English outside a request (scheduled jobs).
 	public String local(LocalDate date) {
 		if (date == null) {

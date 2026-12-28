@@ -17,7 +17,7 @@ final class ICalendar {
 		.withZone(ZoneOffset.UTC);
 	private static final int MAX_LINE_BYTES = 75;
 
-	record Event(String uid, LocalDate day, String summary, String description) {
+	record Event(String uid, LocalDate from, LocalDate until, String summary, String description) {
 	}
 
 	private ICalendar() {
@@ -39,8 +39,8 @@ final class ICalendar {
 			line(out, "UID:" + event.uid());
 			line(out, "DTSTAMP:" + MOMENT.format(now));
 			line(out, "LAST-MODIFIED:" + MOMENT.format(now));
-			line(out, "DTSTART;VALUE=DATE:" + DAY.format(event.day()));
-			line(out, "DTEND;VALUE=DATE:" + DAY.format(event.day().plusDays(1)));
+			line(out, "DTSTART;VALUE=DATE:" + DAY.format(event.from()));
+			line(out, "DTEND;VALUE=DATE:" + DAY.format(event.until().plusDays(1)));
 			line(out, "SUMMARY:" + text(event.summary()));
 			line(out, "DESCRIPTION:" + text(event.description()));
 			// Doesn't make the day look busy.

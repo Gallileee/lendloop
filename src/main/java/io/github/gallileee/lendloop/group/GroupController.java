@@ -1,6 +1,7 @@
 package io.github.gallileee.lendloop.group;
 
 import io.github.gallileee.lendloop.item.Category;
+import io.github.gallileee.lendloop.item.Item;
 import io.github.gallileee.lendloop.loan.LoanService;
 import io.github.gallileee.lendloop.loan.ReturnWatches;
 import io.github.gallileee.lendloop.security.AppUserDetails;
@@ -9,6 +10,7 @@ import io.github.gallileee.lendloop.web.Messages;
 import io.github.gallileee.lendloop.wanted.WantedItems;
 import jakarta.validation.Valid;
 import java.util.Set;
+import java.util.stream.Collectors;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.stereotype.Controller;
 import org.springframework.ui.Model;
@@ -73,7 +75,11 @@ public class GroupController {
 		model.addAttribute("wanted", wantedItems.board(id, me.id()));
 		model.addAttribute("categories", Category.values());
 		// Which items are out, and which I've already asked for, so each gets the right button.
-		model.addAttribute("loans", loanService.stateFor(page.items(), me.id()));
+		LoanService.ItemLoanState state = loanService.stateFor(page.items(), me.id());
+		model.addAttribute("loans", state);
+		// The days each thing can be asked for.
+		model.addAttribute("days", page.items().stream()
+			.collect(Collectors.toMap(Item::getId, item -> loanService.requestRange(state.activeLoan(item.getId())))));
 		Set<Long> watched = watches.itemsWatchedBy(me.id());
 		model.addAttribute("watched", watched);
 		model.addAttribute("watchEmailsOff", !watched.isEmpty() && !watches.canTell(me.id()));

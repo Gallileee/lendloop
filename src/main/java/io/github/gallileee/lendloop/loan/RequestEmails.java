@@ -147,7 +147,7 @@ class RequestEmails {
 		if (loan == null || !kind.isCurrent(loan)) {
 			return null;
 		}
-		if (kind.followsUpOwnerEmail() && !loan.wasOwnerEmailed()) {
+		if (kind.followsUpOwnerEmail() && !loan.isKnownToOwner()) {
 			return null;
 		}
 		AppUser to = kind.toOwner() ? loan.getItem().getOwner() : loan.getBorrower();

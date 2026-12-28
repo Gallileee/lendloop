@@ -11,10 +11,14 @@ record RequestEvent(Long loanId, Kind kind) {
 		REQUESTED(LoanStatus.REQUESTED),
 		// The owner lent it: the borrower is told until when.
 		APPROVED(LoanStatus.ACTIVE),
+		// The owner agreed to lend it for the days that were asked for: the borrower is told.
+		RESERVED(LoanStatus.RESERVED),
+		// The owner can't lend it on those days after all: the borrower is told.
+		CALLED_OFF(LoanStatus.CANCELLED),
 		// The owner said no: the borrower is told.
 		DECLINED(LoanStatus.DECLINED),
-		// The borrower took the request back: the owner is told, but only if they were emailed
-		// about the request in the first place.
+		// The borrower took the request or the reservation back: the owner is told, but only if they
+		// know about it (Loan.isKnownToOwner).
 		WITHDRAWN(LoanStatus.CANCELLED),
 		// The two people stopped sharing a group, so the request closed (LapsedRequests). Each of
 		// them who didn't cause it is told: the owner only if they were emailed about the request.
@@ -48,15 +52,20 @@ record RequestEvent(Long loanId, Kind kind) {
 
 		// Whether the loan still is what the email would say.
 		boolean isCurrent(Loan loan) {
-			return loan.getStatus() == status && switch (this) {
+			return (loan.getStatus() == status || (goesWithAccount() && loan.getStatus() == LoanStatus.RESERVED))
+					&& switch (this) {
 				case EXTENSION_ASKED -> loan.isExtensionOpen();
 				case EXTENSION_DECLINED -> loan.isExtensionDeclined();
 				default -> true;
 			};
 		}
 
-		// A later email to the owner about a request. Only sent if they were emailed about the
-		// request itself: news about a request they never heard of would only confuse.
+		private boolean goesWithAccount() {
+			return this == DELETED_TO_OWNER || this == DELETED_TO_BORROWER;
+		}
+
+		// A later email to the owner about a request. Only sent if they know about it: news about a
+		// request they never heard of would only confuse.
 		boolean followsUpOwnerEmail() {
 			return this == WITHDRAWN || this == LAPSED_TO_OWNER || this == DELETED_TO_OWNER;
 		}

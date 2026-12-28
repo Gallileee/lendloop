@@ -75,6 +75,14 @@
           th:text="#{loan.due(${@dates.local(loan.dueDate)})}">Due 17 Nov 2026</span>
   </th:block>
 
+  <!-- When a thing is reserved. Its owner sees for whom, the others only whether it is for them. -->
+  <p th:fragment="reservations(list, me, owner)" th:unless="${#lists.isEmpty(list)}" class="reservations muted">
+    <th:block th:text="#{loan.reservedDays}">Reserved:</th:block>
+    <span th:each="r : ${list}"><span th:text="${@dates.local(r.startDate, r.dueDate)}">10 Jul 2027 – 20 Jul 2027</span><th:block
+        th:if="${owner or r.isBorrowedBy(me)}"
+        th:text="${r.isBorrowedBy(me)} ? #{loan.reservedForYou} : #{loan.reservedFor(${r.borrowerDisplayName})}"> for Sam</th:block></span>
+  </p>
+
   <th:block th:fragment="moved(loan)">
     <span th:if="${loan.originalDueDate}" class="muted"
           th:text="#{loan.movedFrom(${@dates.local(loan.originalDueDate)})}">moved from 10 Nov 2026</span>

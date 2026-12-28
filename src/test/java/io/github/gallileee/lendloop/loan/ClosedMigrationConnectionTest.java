@@ -28,8 +28,8 @@ class ClosedMigrationConnectionTest {
 				+ " (2, 'sam@example.com', 'Sam', 'x', current_timestamp)");
 		sql.update("insert into item (id, owner_id, name, category, available, created_at, search_text, search_stems, isbn)"
 				+ " values (1, 1, 'Dune', 'BOOK', true, current_timestamp, 'dune', ' dune ', '9780441013593')");
-		String loan = "insert into loan (item_id, borrower_id, borrower_name, status, due_date, requested_at)"
-				+ " values (1, ?, ?, ?, current_date, current_timestamp)";
+		String loan = "insert into loan (item_id, borrower_id, borrower_name, status, due_date, start_date, reserved_at, requested_at)"
+				+ " values (1, ?, ?, ?, current_date, current_date, current_timestamp, current_timestamp)";
 		for (LoanStatus status : LoanStatus.values()) {
 			assertThat(sql.update(loan, 2, null, status.name())).as(status.name()).isOne();
 		}

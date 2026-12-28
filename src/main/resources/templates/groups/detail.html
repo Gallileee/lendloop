@@ -87,6 +87,7 @@
                     th:text="#{common.from(${item.owner.displayName})}">from Sam</span>
             </p>
             <p th:if="${item.description}" class="item-description" th:text="${item.description}">Base game.</p>
+            <p th:replace="~{fragments :: reservations(${loans.reservations(item.id)}, ${page.me.user.id}, ${item.owner.id == page.me.user.id})}"></p>
             </div>
           </div>
           <div class="item-actions" th:with="mine=${item.owner.id == page.me.user.id},
@@ -108,10 +109,14 @@
                         th:attr="aria-label=|#{common.cancel}: #{group.watch.waiting}|" th:text="#{common.cancel}">Cancel</button>
               </form>
             </th:block>
-            <a th:if="${active == null and loans.isRequestedByMe(item.id)}" class="status status-off"
+            <a th:if="${loans.isRequestedByMe(item.id)}" class="status status-off"
                th:href="@{/loans}" th:text="#{group.item.requested}">Requested</a>
-            <details th:if="${active == null and !mine and !loans.isRequestedByMe(item.id)}" class="ask">
-              <summary class="button button-secondary" th:text="#{group.ask}">Ask to borrow</summary>
+            <!-- What is out can be asked for from the day after it is due. -->
+            <details th:if="${!mine and !loans.isRequestedByMe(item.id)
+                              and (active == null or !active.isBorrowedBy(page.me.user.id))
+                              and !days.get(item.id).min.isAfter(days.get(item.id).max)}" class="ask"
+                     th:with="range=${days.get(item.id)}">
+              <summary class="button button-secondary" th:text="${active == null} ? #{group.ask} : #{group.reserve}">Ask to borrow</summary>
               <form th:action="@{/loans}" method="post" class="form ask-form">
                 <input type="hidden" name="itemId" th:value="${item.id}">
                 <input type="hidden" name="groupId" th:value="${page.group.id}">
@@ -120,6 +125,16 @@
                   <textarea name="message" rows="2" maxlength="300"
                             th:placeholder="#{group.ask.message.placeholder}"></textarea>
                 </label>
+                <fieldset class="days">
+                  <legend><th:block th:text="#{group.ask.days}">For certain days</th:block>
+                    <span th:if="${active == null}" class="muted" th:text="#{common.optional}">(optional)</span></legend>
+                  <label><th:block th:text="#{group.ask.from}">From</th:block>
+                    <input type="date" name="from" th:required="${active != null}"
+                           th:attr="min=${range.min},max=${range.max}"></label>
+                  <label><th:block th:text="#{group.ask.until}">Until</th:block>
+                    <input type="date" name="until" th:required="${active != null}"
+                           th:attr="min=${range.min},max=${range.max}"></label>
+                </fieldset>
                 <button type="submit" class="button"
                         th:text="#{group.ask.submit(${item.owner.displayName})}">Ask Sam</button>
               </form>

@@ -10,7 +10,8 @@
     <p th:if="${error}" class="alert" role="alert" th:text="${error}">That request was already answered.</p>
 
     <p th:if="${#lists.isEmpty(o.incomingRequests) and #lists.isEmpty(o.lentOut) and #lists.isEmpty(o.borrowed)
-                 and #lists.isEmpty(o.myRequests) and #lists.isEmpty(o.history)}" class="card empty muted">
+                 and #lists.isEmpty(o.myRequests) and #lists.isEmpty(o.promised) and #lists.isEmpty(o.reserved)
+                 and #lists.isEmpty(o.history)}" class="card empty muted">
       <th:block th:text="#{loans.empty}">Nothing borrowed or lent yet. Open one of your</th:block>
       <a th:href="@{/groups}" th:text="#{loans.empty.groups}">groups</a>
       <th:block th:text="#{loans.empty.middle}">and ask for something, … under</th:block>
@@ -23,18 +24,30 @@
       <h2 class="section-title"><th:block th:text="#{loans.incoming}">Waiting for your answer</th:block>
         <span class="count" th:text="${#lists.size(o.incomingRequests) + #lists.size(moreTime)}">1</span></h2>
       <ul class="item-list">
-        <li th:each="loan : ${o.incomingRequests}" class="card loan">
+        <li th:each="loan : ${o.incomingRequests}" class="card loan"
+            th:with="clash=${clashes.get(loan.id)},range=${dueDates.get(loan.item.id)}">
           <div class="item-main">
             <h3 class="item-name" th:text="#{loans.wantsToBorrow(${loan.borrower.displayName}, ${loan.item.name})}">
               Sam wants to borrow Catan
             </h3>
+            <p th:if="${loan.forDays}" class="item-meta">
+              <span class="status" th:text="${@dates.local(loan.startDate, loan.dueDate)}">10 Jul 2027 – 20 Jul 2027</span></p>
             <p th:if="${loan.message}" class="loan-message" th:text="${loan.message}">For Friday's game night.</p>
+            <p th:if="${clash != null}" class="hint" th:text="${clash.status.name() == 'ACTIVE'}
+                 ? #{loans.clash.out(${clash.borrowerDisplayName}, ${@dates.local(clash.dueDate)})}
+                 : #{loans.clash.reserved(${clash.borrowerDisplayName}, ${@dates.local(clash.startDate, clash.dueDate)})}">
+              Kim has it reserved for 12 Jul 2027 – 14 Jul 2027.</p>
           </div>
           <div class="loan-actions">
-            <form th:action="@{/loans/{id}/approve(id=${loan.id})}" method="post" class="approve-form">
+            <form th:if="${loan.forDays and clash == null}" th:action="@{/loans/{id}/approve(id=${loan.id})}" method="post">
+              <button type="submit" class="button" th:text="${loan.startDate.isAfter(today)} ? #{loans.reserve}
+                        : #{loans.lendUntil(${@dates.local(loan.dueDate)})}">Reserve it</button>
+            </form>
+            <form th:if="${!loan.forDays and clash == null and range != null}"
+                  th:action="@{/loans/{id}/approve(id=${loan.id})}" method="post" class="approve-form">
               <label><th:block th:text="#{common.dueDate}">Return by</th:block>
-                <input type="date" name="dueDate" required th:value="${dueDates.suggested}"
-                       th:attr="min=${dueDates.min},max=${dueDates.max}">
+                <input type="date" name="dueDate" required th:value="${range.suggested}"
+                       th:attr="min=${range.min},max=${range.max}">
               </label>
               <button type="submit" class="button" th:text="#{common.lendIt}">Lend it</button>
             </form>
@@ -136,9 +149,53 @@
       </ul>
     </section>
 
-    <p class="muted" th:unless="${#lists.isEmpty(o.lentOut) and #lists.isEmpty(o.borrowed)}">
+    <p class="muted" th:unless="${#lists.isEmpty(o.lentOut) and #lists.isEmpty(o.borrowed) and #lists.isEmpty(o.promised) and #lists.isEmpty(o.reserved)}">
       <a th:href="@{/settings#calendar}" th:text="#{loans.calendar}">See these dates in your calendar</a>
     </p>
+
+    <!-- Agreed for later, both ways. -->
+    <section th:unless="${#lists.isEmpty(o.promised) and #lists.isEmpty(o.reserved)}">
+      <h2 class="section-title"><th:block th:text="#{loans.comingUp}">Coming up</th:block>
+        <span class="count" th:text="${#lists.size(o.promised) + #lists.size(o.reserved)}">1</span></h2>
+      <ul class="item-list">
+        <li th:each="loan : ${o.promised}" class="card loan">
+          <div class="item-main">
+            <h3 class="item-name" th:text="${loan.item.name}">Tent</h3>
+            <p class="item-meta">
+              <span th:text="#{loans.promisedTo(${loan.borrowerDisplayName})}">reserved for Sam</span>
+              <span class="status" th:text="${@dates.local(loan.startDate, loan.dueDate)}">10 Jul 2027 – 20 Jul 2027</span>
+            </p>
+          </div>
+          <div class="loan-actions">
+            <form th:action="@{/loans/{id}/hand-over(id=${loan.id})}" method="post">
+              <button type="submit" class="button button-secondary"
+                      th:attr="aria-label=|${loan.item.name}: #{loans.handedOver}|" th:text="#{loans.handedOver}">Handed over</button>
+            </form>
+            <form th:action="@{/loans/{id}/call-off(id=${loan.id})}" method="post"
+                  th:attr="data-confirm=#{loans.callOff.confirm(${loan.borrowerDisplayName}, ${loan.item.name})}">
+              <button type="submit" class="button button-secondary"
+                      th:attr="aria-label=|${loan.item.name}: #{loans.callOff}|" th:text="#{loans.callOff}">Call off</button>
+            </form>
+          </div>
+        </li>
+        <li th:each="loan : ${o.reserved}" class="card loan">
+          <div class="item-main">
+            <h3 class="item-name" th:text="${loan.item.name}">Drill</h3>
+            <p class="item-meta">
+              <span th:text="#{common.from(${loan.item.owner.displayName})}">from Alex</span>
+              <span class="status status-on" th:text="${@dates.local(loan.startDate, loan.dueDate)}">10 Jul 2027 – 20 Jul 2027</span>
+            </p>
+            <p class="hint" th:text="#{loans.pickUp(${loan.item.owner.displayName})}">
+              Reserved for you. Arrange with Alex when to pick it up.</p>
+          </div>
+          <form th:action="@{/loans/{id}/cancel(id=${loan.id})}" method="post" class="loan-actions"
+                th:attr="data-confirm=#{loans.callOff.confirmMine(${loan.item.name})}">
+            <button type="submit" class="button button-secondary"
+                    th:attr="aria-label=|${loan.item.name}: #{loans.callOff}|" th:text="#{loans.callOff}">Call off</button>
+          </form>
+        </li>
+      </ul>
+    </section>
 
     <section th:unless="${#lists.isEmpty(o.myRequests)}">
       <h2 class="section-title"><th:block th:text="#{loans.myRequests}">Your requests</th:block>
@@ -150,6 +207,7 @@
             <p class="item-meta">
               <span th:text="#{loans.asked(${loan.item.owner.displayName})}">asked Kim</span>
               <span class="status status-off" th:text="#{loans.waiting}">Waiting</span>
+              <span th:if="${loan.forDays}" class="status" th:text="${@dates.local(loan.startDate, loan.dueDate)}">10 Jul 2027 – 20 Jul 2027</span>
             </p>
           </div>
           <form th:action="@{/loans/{id}/cancel(id=${loan.id})}" method="post" class="loan-actions">

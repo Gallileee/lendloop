@@ -14,7 +14,7 @@ class ICalendarTest {
 
 	private static String write(String summary) {
 		return ICalendar.write("Due dates", List.of(new ICalendar.Event("loan-1@lendloop.test",
-				LocalDate.of(2026, 12, 31), summary, "Details")), NOW);
+				LocalDate.of(2026, 12, 31), LocalDate.of(2026, 12, 31), summary, "Details")), NOW);
 	}
 
 	// What a calendar app reads: folded lines joined again.
