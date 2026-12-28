@@ -4,7 +4,8 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title th:text="${title} + ' · LendLoop'">LendLoop</title>
-  <link rel="stylesheet" th:href="@{/css/app.css}">
+  <!-- With a hash of the content in the address (StylesheetConfig), so browsers can keep it. -->
+  <link rel="stylesheet" th:with="css=${@mvcResourceUrlProvider.getForLookupPath('/css/app.css')}" th:href="@{${css}}">
   <!-- Without an icon link browsers ask for /favicon.ico, which isn't there (a 404 in the console). -->
   <link rel="icon" type="image/svg+xml" th:href="@{/favicon.svg}">
 </head>
