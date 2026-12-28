@@ -12,6 +12,7 @@ import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import java.util.stream.Collectors;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.mail.MailException;
 import org.springframework.stereotype.Component;
@@ -57,8 +58,9 @@ class ReminderMailer {
 		deliver(writeOwnerReminder(loan, kind, today));
 	}
 
-	void sendPickupReminder(Loan loan) throws MailException {
-		deliver(writePickupReminder(loan));
+	// lentNow: as below.
+	void sendPickupReminder(Loan loan, Loan lentNow) throws MailException {
+		deliver(writePickupReminder(loan, lentNow));
 	}
 
 	// lentNow: who has the thing now, if it isn't back yet; otherwise null.
@@ -78,8 +80,8 @@ class ReminderMailer {
 		deliver(writeLapseDigest(to, lapses));
 	}
 
-	void sendItemBack(AppUser to, Item item) throws MailException {
-		deliver(writeItemBack(to, item));
+	void sendItemBack(AppUser to, Item item, List<Loan> reservations) throws MailException {
+		deliver(writeItemBack(to, item, reservations));
 	}
 
 	private void deliver(Email mail) {
@@ -143,14 +145,21 @@ class ReminderMailer {
 	}
 
 	// The day before a reservation begins (or on it): to its borrower,
-	Email writePickupReminder(Loan loan) {
+	Email writePickupReminder(Loan loan, Loan lentNow) {
 		AppUser to = loan.getBorrower();
 		Locale lang = to.getLocale();
 		String item = singleLine(loan.getItem().getName());
 		String owner = singleLine(loan.getItem().getOwner().getDisplayName());
 		String from = dates.format(loan.getStartDate(), lang);
-		return mail(to, EmailList.BORROWED, messages.in(lang, "mail.pickup.subject", item, from),
-				messages.in(lang, "mail.pickup.body", item, owner, from, dates.format(loan.getDueDate(), lang)));
+		String until = dates.format(loan.getDueDate(), lang);
+		String subject = messages.in(lang, "mail.pickup.subject", item, from);
+		if (lentNow != null && lentNow.isBorrowedBy(to.getId())) {
+			return mail(to, EmailList.BORROWED, subject, messages.in(lang, "mail.pickup.keep", item, owner, from, until));
+		}
+		// Not who has it: they may share no group.
+		String stillOut = lentNow == null ? "" : messages.in(lang, "mail.pickup.stillOut", owner);
+		return mail(to, EmailList.BORROWED, subject,
+				messages.in(lang, "mail.pickup.body", item, owner, from, until, stillOut));
 	}
 
 	// and to the owner, who may still have to get the thing back from someone else.
@@ -160,6 +169,10 @@ class ReminderMailer {
 		String item = singleLine(loan.getItem().getName());
 		String borrower = singleLine(loan.getBorrowerDisplayName());
 		String from = dates.format(loan.getStartDate(), lang);
+		if (lentNow != null && lentNow.isBorrowedBy(loan.getBorrower().getId())) {
+			return mail(to, EmailList.LENT, messages.in(lang, "mail.handOver.subject", borrower, item, from),
+					messages.in(lang, "mail.handOver.keep", borrower, item, from, dates.format(loan.getDueDate(), lang)));
+		}
 		String stillOut = lentNow == null ? "" : messages.in(lang, "mail.handOver.stillOut",
 				singleLine(lentNow.getBorrowerDisplayName()), dates.format(lentNow.getDueDate(), lang));
 		return mail(to, EmailList.LENT, messages.in(lang, "mail.handOver.subject", borrower, item, from),
@@ -329,12 +342,15 @@ class ReminderMailer {
 	}
 
 	// For someone who asked to be told. Not who had it: they may share no group with that person.
-	Email writeItemBack(AppUser to, Item item) {
+	Email writeItemBack(AppUser to, Item item, List<Loan> reservations) {
 		Locale lang = to.getLocale();
 		String name = singleLine(item.getName());
 		String owner = singleLine(item.getOwner().getDisplayName());
 		return mail(to, EmailList.REQUESTS, messages.in(lang, "mail.itemBack.subject", name),
-				messages.in(lang, "mail.itemBack.body", name, owner, groupsUrl));
+				messages.in(lang, "mail.itemBack.body", name, owner, groupsUrl) + (reservations.isEmpty() ? ""
+						: "\n\n" + messages.in(lang, "mail.itemBack.reserved", reservations.stream()
+							.map(l -> dates.format(l.getStartDate(), l.getDueDate(), lang))
+							.collect(Collectors.joining(", ")))));
 	}
 
 	// Every email ends with a one-click link that turns off this kind of email, and a link to

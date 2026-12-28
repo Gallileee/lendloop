@@ -7,6 +7,7 @@ import jakarta.persistence.criteria.CriteriaBuilder;
 import jakarta.persistence.criteria.Predicate;
 import jakarta.persistence.criteria.Root;
 import jakarta.persistence.criteria.Subquery;
+import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
 import org.springframework.data.jpa.domain.Specification;
@@ -42,7 +43,7 @@ public final class GroupItemSpecs {
 	}
 
 	// Also what My things searches with (MyThingsSpecs).
-	public static Specification<Item> matching(ItemFilter filter) {
+	public static Specification<Item> matching(ItemFilter filter, LocalDate today) {
 		return (item, query, cb) -> {
 			List<Predicate> parts = new ArrayList<>();
 			if (!filter.text().isEmpty()) {
@@ -52,13 +53,23 @@ public final class GroupItemSpecs {
 				parts.add(cb.equal(item.get("category"), filter.category()));
 			}
 			if (filter.availableNow()) {
-				Subquery<Long> activeLoans = query.subquery(Long.class);
-				Root<Loan> loan = activeLoans.from(Loan.class);
-				activeLoans.select(loan.get("id"))
-					.where(cb.equal(loan.get("item"), item), cb.equal(loan.get("status"), LoanStatus.ACTIVE));
-				parts.add(cb.not(cb.exists(activeLoans)));
+				parts.add(cb.not(takenToday(today).toPredicate(item, query, cb)));
 			}
 			return parts.isEmpty() ? null : cb.and(parts.toArray(Predicate[]::new));
+		};
+	}
+
+	// Lent out, or reserved for days that have begun.
+	public static Specification<Item> takenToday(LocalDate today) {
+		return (item, query, cb) -> {
+			Subquery<Long> taking = query.subquery(Long.class);
+			Root<Loan> loan = taking.from(Loan.class);
+			taking.select(loan.get("id"))
+				.where(cb.equal(loan.get("item"), item), cb.or(cb.equal(loan.get("status"), LoanStatus.ACTIVE),
+						cb.and(cb.equal(loan.get("status"), LoanStatus.RESERVED),
+								cb.lessThanOrEqualTo(loan.get("startDate"), today),
+								cb.greaterThanOrEqualTo(loan.get("dueDate"), today))));
+			return cb.exists(taking);
 		};
 	}
 

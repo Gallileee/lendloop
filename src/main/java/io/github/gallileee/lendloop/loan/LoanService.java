@@ -158,9 +158,15 @@ public class LoanService {
 			requireValidDays(from, until);
 			whatTakes(itemId, from, until, null).ifPresent(LoanService::refuseTakenDays);
 		}
-		else if (loans.existsByItemIdAndStatus(itemId, LoanStatus.ACTIVE)) {
-			throw new LoanRuleException("loan.rule.someoneHasIt");
+		else {
+			whatTakes(itemId, dates.today(), dates.today(), null).ifPresent(by -> {
+				if (by.getStatus() == LoanStatus.ACTIVE) {
+					throw new LoanRuleException("loan.rule.someoneHasIt");
+				}
+				throw new LoanRuleException("loan.rule.reservedNow", by.getDueDate());
+			});
 		}
+		expirePast(loans.findPastRequest(itemId, borrowerId, dates.today()));
 		if (loans.existsByItemIdAndBorrowerIdAndStatus(itemId, borrowerId, LoanStatus.REQUESTED)) {
 			throw new LoanRuleException("loan.rule.alreadyAsked");
 		}
@@ -215,6 +221,13 @@ public class LoanService {
 				throw new LoanRuleException("loan.rule.daysPassed");
 			}
 			items.findAndLock(loan.getItem().getId());
+			// They had it already and keep it: the earlier loan ends here.
+			loans.findActiveAndLock(loan.getItem().getId())
+				.filter(l -> l.isBorrowedBy(loan.getBorrower().getId()))
+				.ifPresent(l -> {
+					l.markReturned(clock.instant());
+					loans.flush();
+				});
 			requireFreeFromNow(loan.getItem().getId(), loan.getDueDate(), loanId);
 		}
 		loan.handOver(clock.instant());
@@ -238,6 +251,8 @@ public class LoanService {
 		lock(loanId, ownerId);
 		Loan loan = asOwner(loanId, ownerId);
 		loan.callOff(clock.instant());
+		loans.flush();
+		watches.itemReturned(loan.getItem().getId());
 		events.publishEvent(new RequestEvent(loan.getId(), RequestEvent.Kind.CALLED_OFF));
 		return loan;
 	}
@@ -245,11 +260,17 @@ public class LoanService {
 	// Closes the requests and reservations whose days are over (LoanReminderJob).
 	@Transactional
 	public int expirePast() {
+		return expirePast(loans.findPast(dates.today()));
+	}
+
+	private int expirePast(Collection<Long> loanIds) {
 		int expired = 0;
-		for (Long loanId : loans.findPast(dates.today())) {
+		for (Long loanId : loanIds) {
 			Loan loan = loans.findAndLock(loanId).orElse(null);
 			if (loan != null && (loan.getStatus() == LoanStatus.REQUESTED || loan.getStatus() == LoanStatus.RESERVED)) {
 				loan.expire(clock.instant());
+				loans.flush();
+				watches.itemReturned(loan.getItem().getId());
 				expired++;
 			}
 		}
@@ -366,6 +387,8 @@ public class LoanService {
 		lock(loanId, borrowerId);
 		Loan loan = asBorrower(loanId, borrowerId);
 		loan.cancel(clock.instant());
+		loans.flush();
+		watches.itemReturned(loan.getItem().getId());
 		events.publishEvent(new RequestEvent(loan.getId(), RequestEvent.Kind.WITHDRAWN));
 		return loan;
 	}
@@ -387,10 +410,12 @@ public class LoanService {
 	@Transactional(readOnly = true)
 	public Overview overview(Long userId) {
 		return new Overview(
-				loans.findForOwner(userId, EnumSet.of(LoanStatus.REQUESTED)),
+				notPast(loans.findForOwner(userId, EnumSet.of(LoanStatus.REQUESTED))).stream()
+					.sorted(Comparator.comparing(Loan::getRequestedAt).thenComparing(Loan::getId))
+					.toList(),
 				loans.findForOwner(userId, EnumSet.of(LoanStatus.ACTIVE)),
 				loans.findForBorrower(userId, EnumSet.of(LoanStatus.ACTIVE)),
-				loans.findForBorrower(userId, EnumSet.of(LoanStatus.REQUESTED)),
+				notPast(loans.findForBorrower(userId, EnumSet.of(LoanStatus.REQUESTED))),
 				byFirstDay(loans.findForOwner(userId, EnumSet.of(LoanStatus.RESERVED))),
 				byFirstDay(loans.findForBorrower(userId, EnumSet.of(LoanStatus.RESERVED))),
 				loans.findRecentClosed(userId, CLOSED));
@@ -404,23 +429,34 @@ public class LoanService {
 				byFirstDay(loans.findForBorrower(userId, EnumSet.of(LoanStatus.RESERVED))));
 	}
 
-	private static List<Loan> byFirstDay(List<Loan> reservations) {
-		return reservations.stream().sorted(Comparator.comparing(Loan::getStartDate).thenComparing(Loan::getId)).toList();
+	// Without those whose days are over: they are closed soon after midnight (LoanReminderJob).
+	private List<Loan> notPast(List<Loan> requests) {
+		LocalDate today = dates.today();
+		return requests.stream().filter(l -> !l.isForDays() || !l.getDueDate().isBefore(today)).toList();
+	}
+
+	private List<Loan> byFirstDay(List<Loan> reservations) {
+		return notPast(reservations).stream().sorted(Comparator.comparing(Loan::getStartDate).thenComparing(Loan::getId)).toList();
 	}
 
 	// For each open request, what already takes its days (or, for a request for now, the thing itself), if
 	// anything: the owner can then only decline it. A request for more time is one for the days up to then.
+	// For a reservation, what stops it from being handed over today; not an earlier loan to the same person.
 	@Transactional(readOnly = true)
 	public Map<Long, Loan> clashes(Collection<Loan> requests) {
 		Map<Long, List<Loan>> taking = taking(requests.stream().map(l -> l.getItem().getId()).toList());
 		LocalDate today = dates.today();
 		Map<Long, Loan> clashes = new HashMap<>();
 		for (Loan request : requests) {
-			LocalDate from = request.isForDays() && request.getStartDate().isAfter(today) ? request.getStartDate() : today;
+			boolean handOver = request.getStatus() == LoanStatus.RESERVED;
+			LocalDate from = !handOver && request.isForDays() && request.getStartDate().isAfter(today)
+					? request.getStartDate() : today;
 			LocalDate until = request.isExtensionOpen() ? request.getExtensionDueDate()
 					: request.isForDays() ? request.getDueDate() : today;
 			taking.getOrDefault(request.getItem().getId(), List.of()).stream()
 				.filter(l -> !l.getId().equals(request.getId()) && l.takes(from, until, today))
+				.filter(l -> !(handOver && l.getStatus() == LoanStatus.ACTIVE
+						&& l.isBorrowedBy(request.getBorrower().getId())))
 				.findFirst()
 				.ifPresent(l -> clashes.put(request.getId(), l));
 		}
@@ -470,7 +506,7 @@ public class LoanService {
 
 	@Transactional(readOnly = true)
 	public long openRequestsFor(Long ownerId) {
-		return loans.countOpenRequestsFor(ownerId);
+		return loans.countOpenRequestsFor(ownerId, dates.today());
 	}
 
 	// Suggestions for the "To whom" field, so the same person isn't typed differently each time.
@@ -501,10 +537,17 @@ public class LoanService {
 		return ranges;
 	}
 
-	// The days a request can be for: what is out is free from the day after it is due.
-	public DueDateRange requestRange(Loan active) {
+	// The days a request can be for: from the first on which nobody has the thing. If that isn't today, a
+	// request has to say its days.
+	public DueDateRange requestRange(ItemLoanState state, Long itemId) {
 		LocalDate today = dates.today();
+		Loan active = state.activeLoan(itemId);
 		LocalDate first = active == null ? today : active.takenUntil(today).plusDays(1);
+		for (Loan reserved : state.reservations(itemId)) { // by their first day, and they never overlap
+			if (reserved.takes(first, first, today)) {
+				first = reserved.getDueDate().plusDays(1);
+			}
+		}
 		return new DueDateRange(first, first, today.plusDays(MAX_LOAN_DAYS));
 	}
 

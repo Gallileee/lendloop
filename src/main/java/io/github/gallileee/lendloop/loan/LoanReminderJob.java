@@ -7,6 +7,8 @@ import java.time.LocalDate;
 import java.util.List;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.boot.context.event.ApplicationReadyEvent;
+import org.springframework.context.event.EventListener;
 import org.springframework.mail.MailException;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
@@ -47,8 +49,22 @@ class LoanReminderJob {
 	// "-" turns it off (the tests do, and call sendReminders themselves).
 	@Scheduled(cron = "${lendloop.reminders.cron}")
 	void runDaily() {
-		log.info("Closed {} request(s) and reservation(s) whose days have passed", loanService.expirePast());
 		sendReminders(dates.today());
+	}
+
+	// Just after midnight, and when the app starts, in case it was off then.
+	@Scheduled(cron = "${lendloop.past-days.cron}")
+	@EventListener(ApplicationReadyEvent.class)
+	void closePastDays() {
+		try {
+			int closed = loanService.expirePast();
+			if (closed > 0) {
+				log.info("Closed {} request(s) and reservation(s) whose days have passed", closed);
+			}
+		}
+		catch (RuntimeException e) {
+			log.warn("Could not close the requests and reservations whose days have passed; trying again next time", e);
+		}
 	}
 
 	private int sendPickupReminders(LocalDate today) {
@@ -68,15 +84,15 @@ class LoanReminderJob {
 				: loan.getItem().getOwner().mayBeEmailed(EmailList.LENT))) {
 			return 0;
 		}
+		Loan lentNow = loans.findTaking(List.of(loan.getItem().getId())).stream()
+			.filter(l -> l.getStatus() == LoanStatus.ACTIVE)
+			.findFirst()
+			.orElse(null);
 		try {
 			if (borrower) {
-				mailer.sendPickupReminder(loan);
+				mailer.sendPickupReminder(loan, lentNow);
 			}
 			else {
-				Loan lentNow = loans.findTaking(List.of(loan.getItem().getId())).stream()
-					.filter(l -> l.getStatus() == LoanStatus.ACTIVE)
-					.findFirst()
-					.orElse(null);
 				mailer.sendHandOverReminder(loan, lentNow);
 			}
 			return 1;

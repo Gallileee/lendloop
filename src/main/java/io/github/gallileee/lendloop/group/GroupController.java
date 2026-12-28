@@ -79,7 +79,8 @@ public class GroupController {
 		model.addAttribute("loans", state);
 		// The days each thing can be asked for.
 		model.addAttribute("days", page.items().stream()
-			.collect(Collectors.toMap(Item::getId, item -> loanService.requestRange(state.activeLoan(item.getId())))));
+			.collect(Collectors.toMap(Item::getId, item -> loanService.requestRange(state, item.getId()))));
+		model.addAttribute("today", dates.today());
 		Set<Long> watched = watches.itemsWatchedBy(me.id());
 		model.addAttribute("watched", watched);
 		model.addAttribute("watchEmailsOff", !watched.isEmpty() && !watches.canTell(me.id()));

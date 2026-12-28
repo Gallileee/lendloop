@@ -184,8 +184,8 @@ class ReservationTests extends LoanFriends {
 	@Test
 	void nothingCanBeLentWhileItIsPromisedForToday() throws Exception {
 		Long id = reserve(kim, tent, 1, 4);
-		setDays(id, 0, 4);
 		loanService.request(tent.getId(), sam.getId(), null);
+		setDays(id, 0, 4);
 		assertThat(page(alex, "/loans")).contains("You have promised it to Kim").doesNotContain("Lend it");
 		assertThat(page(alex, "/items")).contains("Reserved:").contains("for Kim").doesNotContain("someone not on Lendloop");
 	}
@@ -387,5 +387,140 @@ class ReservationTests extends LoanFriends {
 			.isInstanceOf(DataIntegrityViolationException.class);
 		assertThatThrownBy(() -> jdbc.update("update loan set start_date = ? where id = ?", in(21), id))
 			.isInstanceOf(DataIntegrityViolationException.class);
+	}
+
+	// What an independent tester found.
+
+	@Test
+	void aDeletedAccountLeavesNothingOfItsReservationOnTheLoan() {
+		Long id = reserve(kim, tent, 1, 4);
+		loanService.handOver(id, alex.getId());
+		loanService.markReturned(id, alex.getId());
+		jdbc.update("update app_user set password_hash = ? where id = ?", "{noop}secret", kim.getId());
+		accountDeletion.delete(kim.getId(), "secret", "127.0.0.1");
+		assertThat(jdbc.queryForMap("select borrower_id, start_date, reserved_at from loan where id = ?", id).values())
+			.containsOnlyNulls();
+		assertThatThrownBy(() -> jdbc.update("update loan set reserved_at = current_timestamp where id = ?", id))
+			.isInstanceOf(DataIntegrityViolationException.class);
+	}
+
+	@Test
+	void whatIsReservedFromTodayIsNotFreeNow() throws Exception {
+		Long id = reserve(kim, tent, 1, 4);
+		String path = "/groups/" + flat.getId();
+		assertThat(page(sam, path + "?available=true")).contains("item-" + tent.getId());
+		assertThat(page(alex, "/items?state=FREE")).contains("Tent");
+		setDays(id, 0, 4);
+		send(sam, "/loans", "itemId", tent.getId())
+			.andExpect(flash().attribute("error", "Someone has it reserved until " + dates.format(in(4)) + ". Pick days after that."));
+		assertThat(page(sam, path + "?available=true")).doesNotContain("item-" + tent.getId());
+		assertThat(page(alex, "/items?state=FREE")).doesNotContain("Tent");
+		assertThat(page(sam, path)).contains("It should be free from " + dates.format(in(5))).contains("min=\"" + in(5) + "\"");
+	}
+
+	@Test
+	void theFirstFreeDayIsAfterTheReservationsThatFollow() throws Exception {
+		reserve(kim, catan, 6, 8);
+		reserve(kim, catan, 9, 9);
+		reserve(kim, catan, 12, 13);
+		assertThat(page(kim, "/groups/" + flat.getId())).contains("It should be free from " + dates.format(in(10)));
+		jdbc.update("update loan set due_date = ? where id = ?", in(-3), loanId);
+		assertThat(page(kim, "/groups/" + flat.getId())).contains("Nobody knows yet when it will be free.");
+	}
+
+	@Test
+	void theOwnerReadsWhetherTheBorrowerWasTold() throws Exception {
+		change(kim, user -> user.changeNotifyRequests(false));
+		Long id = reserve(kim, tent, 10, 20);
+		send(alex, "/loans/" + id + "/call-off").andExpect(flash().attribute("message",
+				"Called off the reservation of “Tent”. Kim doesn't get our emails about requests, so tell them yourself."));
+		assertThat(page(kim, "/loans")).contains("Reservation called off");
+	}
+
+	@Test
+	void daysThatPassedAreGoneFromThePagesAtOnce() throws Exception {
+		Long asked = ask(kim, tent, 1, 2);
+		Long reserved = reserve(sam, tent, 3, 4);
+		setDays(asked, -3, -1);
+		setDays(reserved, -3, -1);
+		assertThat(page(alex, "/loans")).doesNotContain("Tent").doesNotContain("waiting for your answer");
+		assertThat(page(sam, "/loans")).doesNotContain("Reserved for you");
+		// Neither is in the way of a new one, or of deleting the thing.
+		ask(kim, tent, 5, 6);
+		assertThat(loan(asked).getStatus()).isEqualTo(LoanStatus.EXPIRED);
+		send(alex, "/items/" + tent.getId() + "/delete").andExpect(flash().attribute("message", "Item deleted."));
+	}
+
+	@Test
+	void handingOverIsOnlyOfferedWhenItCanWork() throws Exception {
+		reserve(kim, catan, 6, 9);
+		assertThat(page(alex, "/loans")).contains("Sam has it until " + dates.format(due) + ".").doesNotContain("Handed over");
+		loanService.markReturned(loanId, alex.getId());
+		assertThat(page(alex, "/loans")).contains("Handed over").contains("Have you given it to Kim already?");
+		reserve(sam, catan, 2, 3);
+		assertThat(page(alex, "/loans")).contains("Sam has it reserved first, for " + days(2, 3) + ".")
+			.containsOnlyOnce(">Handed over<");
+	}
+
+	@Test
+	void whoHasItAndReservedTheNextDaysKeepsIt() throws Exception {
+		Long next = reserve(sam, catan, 6, 9);
+		setDays(next, 1, 4);
+		jdbc.update("update loan set due_date = ? where id = ?", in(0), loanId);
+		mails(2);
+		assertThat(reminders.sendReminders(today)).isEqualTo(2);
+		List<Sent> sent = mails(2);
+		assertThat(sent.get(0).getText()).contains("You have “Catan” from Alex already").doesNotContain("pick it up");
+		assertThat(sent.get(1).getText()).contains("Sam has “Catan” already");
+		send(alex, "/loans/" + next + "/hand-over").andExpect(flash().attributeExists("message"));
+		assertThat(loan().getStatus()).isEqualTo(LoanStatus.RETURNED);
+		assertThat(loan(next).getStatus()).isEqualTo(LoanStatus.ACTIVE);
+	}
+
+	@Test
+	void theBorrowerReadsThatSomeoneStillHasIt() {
+		Long id = reserve(kim, catan, 6, 9);
+		setDays(id, 1, 4);
+		mails(2);
+		reminders.sendReminders(today);
+		assertThat(mails(2).get(0).getText()).contains("Someone else still has it right now, so ask Alex").doesNotContain("Sam");
+	}
+
+	@Test
+	void whoeverWaitsIsToldWhenItIsReallyFree() throws Exception {
+		AppUser lee = lee();
+		send(lee, "/loans/watch", "itemId", catan.getId()).andExpect(flash().attributeExists("message"));
+		Long id = reserve(kim, catan, 6, 9);
+		reserve(kim, catan, 20, 21);
+		setDays(id, 0, 3);
+		mails(4);
+		loanService.markReturned(loanId, alex.getId());
+		noMail();
+		loanService.cancel(id, kim.getId());
+		List<Sent> sent = mails(2);
+		Sent back = sent.stream().filter(mail -> mail.getSubject().contains("is back")).findFirst().orElseThrow();
+		assertThat(back.getTo()).containsExactly("lee@example.com");
+		assertThat(back.getText()).contains("These days are reserved already: " + days(20, 21));
+	}
+
+	@Test
+	void theOldestRequestComesFirst() throws Exception {
+		Item grill = items.save(new Item(alex, "Grill", null, Category.KITCHEN, true));
+		Long now = loanService.request(grill.getId(), sam.getId(), null).getId();
+		ask(kim, tent, 30, 31);
+		jdbc.update("update loan set requested_at = ? where id = ?",
+				java.sql.Timestamp.from(java.time.Instant.now().minusSeconds(864000)), now);
+		assertThat(loanService.overview(alex.getId()).incomingRequests()).extracting(l -> l.getItem().getName())
+			.containsExactly("Grill", "Tent");
+	}
+
+	@Test
+	void everyButtonSaysWhatItIsAbout() throws Exception {
+		reserve(kim, tent, 10, 20);
+		reserve(kim, tent, 30, 31);
+		assertThat(page(alex, "/loans")).contains("aria-label=\"Call off: Tent, " + days(10, 20) + "\"")
+			.contains("aria-label=\"Call off: Tent, " + days(30, 31) + "\"");
+		assertThat(page(sam, "/groups/" + flat.getId()).replaceAll("<[^>]*>", "").replaceAll("\\s+", " "))
+			.contains(days(10, 20) + ", " + days(30, 31));
 	}
 }

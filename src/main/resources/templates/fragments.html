@@ -78,9 +78,10 @@
   <!-- When a thing is reserved. Its owner sees for whom, the others only whether it is for them. -->
   <p th:fragment="reservations(list, me, owner)" th:unless="${#lists.isEmpty(list)}" class="reservations muted">
     <th:block th:text="#{loan.reservedDays}">Reserved:</th:block>
-    <span th:each="r : ${list}"><span th:text="${@dates.local(r.startDate, r.dueDate)}">10 Jul 2027 – 20 Jul 2027</span><th:block
+    <span th:each="r,at : ${list}"><span th:text="${@dates.local(r.startDate, r.dueDate)}">10 Jul 2027 – 20 Jul 2027</span><th:block
         th:if="${owner or r.isBorrowedBy(me)}"
-        th:text="${r.isBorrowedBy(me)} ? #{loan.reservedForYou} : #{loan.reservedFor(${r.borrowerDisplayName})}"> for Sam</th:block></span>
+        th:text="${r.isBorrowedBy(me)} ? #{loan.reservedForYou} : #{loan.reservedFor(${r.borrowerDisplayName})}"> for Sam</th:block><th:block
+        th:unless="${at.last}">, </th:block></span>
   </p>
 
   <th:block th:fragment="moved(loan)">

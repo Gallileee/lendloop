@@ -135,6 +135,21 @@ class ReservationPostgresTest {
 				() -> loanService.lendToOutsider(tent.getId(), owner, "Grandma", today.plusDays(5))))).isOne();
 	}
 
+	// Deleting takes the item's loans along, which the approval has locked before it asks for the item.
+	@RepeatedTest(10)
+	void approvingWhileTheThingIsBeingDeletedDoesNotDeadlock() throws Exception {
+		Loan loan = loanService.request(tent.getId(), people.get(0), null, today.plusDays(3), today.plusDays(6));
+		atOnce(List.of(() -> loanService.approve(loan.getId(), owner, null), () -> {
+			try {
+				itemService.delete(tent.getId(), owner);
+			}
+			catch (ItemService.ItemReservedException e) {
+				throw new LoanRuleException("the approval was first");
+			}
+		}));
+		assertThat(loans.findById(loan.getId()).isPresent()).isEqualTo(items.findById(tent.getId()).isPresent());
+	}
+
 	@Test
 	void theQueriesWorkOnPostgres() {
 		Loan first = loanService.request(tent.getId(), people.get(0), null, today.plusDays(1), today.plusDays(2));

@@ -1,14 +1,17 @@
 package io.github.gallileee.lendloop.loan;
 
 import io.github.gallileee.lendloop.security.AppUserDetails;
+import io.github.gallileee.lendloop.user.EmailList;
 import io.github.gallileee.lendloop.web.Dates;
 import io.github.gallileee.lendloop.web.Messages;
 import java.time.LocalDate;
 import java.util.Arrays;
+import java.util.List;
 import java.util.function.Supplier;
 import java.util.stream.Stream;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.dao.OptimisticLockingFailureException;
+import org.springframework.dao.PessimisticLockingFailureException;
 import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.stereotype.Controller;
@@ -45,7 +48,9 @@ public class LoanController {
 		model.addAttribute("extensionRanges", loanService.extensionRanges(overview.borrowed()));
 		model.addAttribute("today", dates.today());
 		model.addAttribute("clashes", loanService.clashes(
-				Stream.concat(overview.incomingRequests().stream(), overview.extensionRequests().stream()).toList()));
+				Stream.of(overview.incomingRequests(), overview.extensionRequests(), overview.promised())
+					.flatMap(List::stream)
+					.toList()));
 		model.addAttribute("dueDates", loanService.dueDateRanges(
 				overview.incomingRequests().stream().map(l -> l.getItem().getId()).distinct().toList()));
 		return "loans/list";
@@ -91,7 +96,8 @@ public class LoanController {
 	String callOff(@AuthenticationPrincipal AppUserDetails me, @PathVariable Long id, RedirectAttributes redirect) {
 		return run(redirect, "redirect:/loans", null, () -> {
 			Loan loan = loanService.callOff(id, me.id());
-			return messages.text("loan.flash.calledOff", loan.getItem().getName(), loan.getBorrowerDisplayName());
+			boolean told = loan.getBorrower().mayBeEmailed(EmailList.REQUESTS);
+			return messages.text(told ? "loan.flash.calledOff" : "loan.flash.calledOff.notTold", loan.getItem().getName(), loan.getBorrowerDisplayName());
 		});
 	}
 
@@ -216,6 +222,10 @@ public class LoanController {
 		// The loan was deleted between reading and changing it, with the account of the other person.
 		catch (OptimisticLockingFailureException e) {
 			redirect.addFlashAttribute("error", messages.text("loan.rule.gone"));
+		}
+		// Two changes waited for each other, and the database stopped this one.
+		catch (PessimisticLockingFailureException e) {
+			redirect.addFlashAttribute("error", messages.text("loan.rule.tryAgain"));
 		}
 		catch (DataIntegrityViolationException e) {
 			if (raceCode == null) {

@@ -101,7 +101,7 @@ People keep asking online for an app that tracks what they own, what they want a
   - Several people can ask for the same days, and the owner chooses. Two reservations never overlap: everything that takes a thing for some days (agreeing, lending, handing over, more time) locks the item's row and checks. So a loan has to be back the day before the next reservation, and the date fields end there.
   - The group page shows when a thing is taken, and only its owner sees by whom.
   - Both sides are emailed the day before (the owner also reads who still has the thing), and when the other one calls it off. The calendar link has the days.
-  - A request or reservation whose last day has passed closes by itself (`EXPIRED`), with the daily reminder job.
+  - A request or reservation whose last day has passed closes by itself (`EXPIRED`), just after midnight.
 - **Ask for more time** (V24): a borrower proposes a later return date on *Loans*, with an optional note, and the owner accepts or declines it there. One open request per loan; the borrower can withdraw it.
   - Nothing changes until the owner accepts. Then the reminders and the calendar link use the new date, and the item's history says "Return date moved from 24 Nov 2026 to 1 Dec 2026".
   - The date has to be later than the current one and than today, at most a year ahead. The owner answers the date they saw: if the borrower has changed it meanwhile, they are asked to look again.
@@ -188,6 +188,7 @@ Open http://localhost:8080, create an account and add some things. Data is kept 
 | `OPENLIBRARY_BASE_URL` | `https://openlibrary.org` | Where ISBN lookups go |
 | `COVERS_BASE_URL` | `https://covers.openlibrary.org` | Where browsers load book covers from (for users who turned them on). Empty: covers are off for everyone |
 | `LOGIN_MAX_FAILURES_PER_EMAIL` / `LOGIN_MAX_FAILURES_PER_IP` / `LOGIN_WINDOW` | `5` / `30` / `15m` | Failed-login limits. Behind a reverse proxy the client IP must come from `X-Forwarded-For`, or every user shares the proxy's IP; the `prod` profile does that (see [Deploy](#deploy)) |
+| `PAST_DAYS_CRON` | `0 1 0 * * *` | When requests and reservations whose days have passed are closed (also at every start); `-` turns it off |
 | `REMINDERS_CRON` | `0 0 8 * * *` | When the reminder job runs (Spring cron, server time zone); `-` turns it off |
 | `WANTED_CLEANUP_CRON` | `0 45 3 * * *` | When "Does anyone have…?" questions past their date are deleted (nobody sees them from the day after anyway); `-` turns it off |
 | `UNCONFIRMED_CLEANUP_CRON` / `UNCONFIRMED_DELETE_AFTER` / `UNCONFIRMED_WARNING_PERIOD` | `0 30 3 * * *` / `30d` / `7d` | When the unconfirmed-account job runs (`-` turns it off), how long after sign-up an unused unconfirmed account is deleted, and how long before that it is warned (must be shorter) |

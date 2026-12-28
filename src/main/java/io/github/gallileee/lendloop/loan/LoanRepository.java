@@ -35,6 +35,12 @@ public interface LoanRepository extends JpaRepository<Loan, Long> {
 	@Query("select l.id from Loan l where l.status in ('REQUESTED', 'RESERVED') and l.startDate is not null and l.dueDate < :day order by l.id")
 	List<Long> findPast(LocalDate day);
 
+	// The same for one person's request for one thing.
+	@Query("""
+			select l.id from Loan l where l.item.id = :itemId and l.borrower.id = :borrowerId
+			and l.status = 'REQUESTED' and l.startDate is not null and l.dueDate < :day""")
+	List<Long> findPastRequest(Long itemId, Long borrowerId, LocalDate day);
+
 	// Reservations that begin by the given day and that nobody was reminded of (Loan.pickupReminderDueOn).
 	@Query("""
 			select l from Loan l join fetch l.item i join fetch i.owner join fetch l.borrower
@@ -152,7 +158,7 @@ public interface LoanRepository extends JpaRepository<Loan, Long> {
 	@Modifying(flushAutomatically = true, clearAutomatically = true)
 	@Query("""
 			update Loan l set l.borrower = null, l.borrowerDeleted = true, l.message = null,
-			l.lastReminderOn = null, l.ownerEmailedAt = null,
+			l.lastReminderOn = null, l.ownerEmailedAt = null, l.startDate = null, l.reservedAt = null,
 			l.requestedAt = :lentOn, l.decidedAt = :lentOn, l.returnedAt = :returnedOn
 			where l.id = :id""")
 	void forgetBorrower(Long id, Instant lentOn, Instant returnedOn);
@@ -184,8 +190,9 @@ public interface LoanRepository extends JpaRepository<Loan, Long> {
 	// What waits for this owner's answer: borrow requests, and borrowers asking for more time.
 	@Query("""
 			select count(l) from Loan l
-			where l.item.owner.id = :ownerId and (l.status = 'REQUESTED' or l.extensionStatus = 'OPEN')""")
-	long countOpenRequestsFor(Long ownerId);
+			where l.item.owner.id = :ownerId and (l.extensionStatus = 'OPEN'
+			or (l.status = 'REQUESTED' and (l.dueDate is null or l.dueDate >= :today)))""")
+	long countOpenRequestsFor(Long ownerId, LocalDate today);
 
 	// Lent and not yet returned between the user and another account, in either direction. Loans
 	// to people outside the app are the owner's own notes and aren't counted.

@@ -1,6 +1,7 @@
 package io.github.gallileee.lendloop.item;
 
 import jakarta.persistence.LockModeType;
+import java.time.LocalDate;
 import java.util.List;
 import java.util.Optional;
 import org.springframework.data.jpa.repository.JpaRepository;
@@ -37,6 +38,12 @@ public interface ItemRepository extends JpaRepository<Item, Long>, JpaSpecificat
 	@Query("select count(l) > 0 from Loan l where l.item.id = :itemId and l.status = 'ACTIVE'")
 	boolean isLentOut(Long itemId);
 
-	@Query("select count(l) > 0 from Loan l where l.item.id = :itemId and l.status = 'RESERVED'")
-	boolean isReserved(Long itemId);
+	@Query("select count(l) > 0 from Loan l where l.item.id = :itemId and l.status = 'RESERVED' and l.dueDate >= :today")
+	boolean isReserved(Long itemId, LocalDate today);
+
+	// Only their rows: as entities they would be in the way of deleting their item.
+	@Query(value = """
+			select id from loan where item_id = :itemId and status in ('REQUESTED', 'RESERVED', 'ACTIVE')
+			order by id for update""", nativeQuery = true)
+	List<Long> lockOpenLoans(Long itemId);
 }

@@ -7,8 +7,10 @@ import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.HashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Propagation;
@@ -62,6 +64,7 @@ class LapsedRequests implements MembershipEndListener {
 		Map<List<Long>, Boolean> together = new HashMap<>();
 		int closed = 0;
 		List<RequestEvent> lapses = new ArrayList<>();
+		Set<Long> freed = new LinkedHashSet<>();
 		for (Long loanId : loans.findOpenRequestIdsInvolving(userIds)) {
 			// Locked before it is read: its owner may be handing the thing over at this moment, and a
 			// thing that has changed hands still has to come back.
@@ -74,6 +77,9 @@ class LapsedRequests implements MembershipEndListener {
 			boolean shared = together.computeIfAbsent(List.of(borrowerId, ownerId),
 					pair -> members.shareAGroup(borrowerId, ownerId));
 			if (!shared) {
+				if (loan.getStatus() == LoanStatus.RESERVED) {
+					freed.add(loan.getItem().getId());
+				}
 				loan.lapse(now);
 				closed++;
 				if (!ownerId.equals(actorId)) {
@@ -85,6 +91,7 @@ class LapsedRequests implements MembershipEndListener {
 			}
 		}
 		loans.flush();
+		freed.forEach(watches::itemReturned);
 		// One event for the whole action, so each person gets one email for all their requests.
 		if (!lapses.isEmpty()) {
 			events.publishEvent(new RequestsLapsed(lapses));

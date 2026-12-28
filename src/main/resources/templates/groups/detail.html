@@ -115,8 +115,8 @@
             <details th:if="${!mine and !loans.isRequestedByMe(item.id)
                               and (active == null or !active.isBorrowedBy(page.me.user.id))
                               and !days.get(item.id).min.isAfter(days.get(item.id).max)}" class="ask"
-                     th:with="range=${days.get(item.id)}">
-              <summary class="button button-secondary" th:text="${active == null} ? #{group.ask} : #{group.reserve}">Ask to borrow</summary>
+                     th:with="range=${days.get(item.id)},later=${range.min.isAfter(today)}">
+              <summary class="button button-secondary" th:text="${!later} ? #{group.ask} : #{group.reserve}">Ask to borrow</summary>
               <form th:action="@{/loans}" method="post" class="form ask-form">
                 <input type="hidden" name="itemId" th:value="${item.id}">
                 <input type="hidden" name="groupId" th:value="${page.group.id}">
@@ -125,16 +125,17 @@
                   <textarea name="message" rows="2" maxlength="300"
                             th:placeholder="#{group.ask.message.placeholder}"></textarea>
                 </label>
-                <p th:if="${active != null}" class="hint" th:text="#{group.reserve.from(${@dates.local(range.min)})}">Someone
+                <p th:if="${later}" class="hint" th:text="${active != null and active.isOverdueOn(today)}
+                    ? #{group.reserve.overdue} : #{group.reserve.from(${@dates.local(range.min)})}">Someone
                   has it now. It should be free from 18 Nov 2026.</p>
                 <fieldset class="days">
                   <legend><th:block th:text="#{group.ask.days}">For certain days</th:block>
-                    <span th:if="${active == null}" class="muted" th:text="#{common.optional}">(optional)</span></legend>
+                    <span th:unless="${later}" class="muted" th:text="#{common.optional}">(optional)</span></legend>
                   <label><th:block th:text="#{group.ask.from}">From</th:block>
-                    <input type="date" name="from" th:required="${active != null}"
+                    <input type="date" name="from" th:required="${later}"
                            th:attr="min=${range.min},max=${range.max}"></label>
                   <label><th:block th:text="#{group.ask.until}">Until</th:block>
-                    <input type="date" name="until" th:required="${active != null}"
+                    <input type="date" name="until" th:required="${later}"
                            th:attr="min=${range.min},max=${range.max}"></label>
                 </fieldset>
                 <button type="submit" class="button"
