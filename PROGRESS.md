@@ -1,12 +1,20 @@
 # Progress log
 
+## 2026-12-28: The stylesheet is downloaded once
+
+Its address now holds a hash of its content (`/css/app-<hash>.css`), and browsers may keep it for a year; before, Spring Security's `no-store` applied to it too. Eight pages in Edge: 8 downloads (35.1 kB) -> 1 (4.4 kB). A changed stylesheet gets a new address, and an address with another hash is a 404, so a browser never keeps the wrong file. Pages and photos keep the headers they had.
+
+Spring's `ResourceUrlEncodingFilter`, the usual way, isn't used: it would look for a file behind every link of a page. The template asks for this one address.
+
+Profiled, not changed. The start (10 s on a busy laptop) has no single big part: a third of the time is loading classes, 30% creating the repositories and checking their queries, 12% Hibernate, 7% Flyway. The group page with 200 items (23 ms) is 78% Thymeleaf, half of it evaluating expressions.
+
 ## 2026-12-27: Gzipped pages
 
 `server.compression.enabled=true`. Found by measuring every page on a group of 30 people with 200 things: the pages take 6 to 15 queries however long the list is, but the group page was 290 kB of HTML, sent uncompressed. It is now 8.9 kB, My things (50 things) 47 kB -> 3.2 kB, the stylesheet 14.5 kB -> 3.9 kB. Server time stayed within the noise (group page: median 31.8 ms before, 31.3 ms after, 100 alternating requests).
 
 Compressing a page that has both a secret and text from the address can leak the secret through the response size (BREACH). The CSRF token is masked anew in every response by Spring Security. The invite link on the owner's group page isn't; it was accepted because an attacker would have to watch the owner's traffic and make their browser open the page over and over, and the link expires in 7 days.
 
-Not done: the stylesheet is still fetched again on every page (Spring Security sends `no-store` for it too). A content hash in its address would allow caching it.
+Not done then: the stylesheet was still fetched again on every page (see 2026-12-28).
 
 ## 2026-12-24: Milestone 3ao, "Does anyone have…?"
 
