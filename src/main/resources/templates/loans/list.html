@@ -57,7 +57,7 @@
           </div>
         </li>
         <!-- More time for something already lent. The date goes along, so the answer is to what was shown. -->
-        <li th:each="loan : ${moreTime}" class="card loan" th:with="passed=${loan.extensionDueDate.isBefore(today)}">
+        <li th:each="loan : ${moreTime}" class="card loan" th:with="passed=${loan.extensionDueDate.isBefore(today)},clash=${clashes.get(loan.id)}">
           <div class="item-main">
             <h3 class="item-name"
                 th:text="#{loans.wantsMoreTime(${loan.borrower.displayName}, ${loan.item.name}, ${@dates.local(loan.extensionDueDate)})}">
@@ -66,9 +66,12 @@
             <p class="item-meta"><span th:replace="~{fragments :: due(${loan}, ${today})}"></span></p>
             <p th:if="${loan.extensionNote}" class="loan-message" th:text="${loan.extensionNote}">We haven't finished.</p>
             <p th:if="${passed}" class="hint" th:text="#{loans.extensionPassed}">That date has passed.</p>
+            <p th:if="${!passed and clash != null}" class="hint"
+               th:text="#{loans.clash.reserved(${clash.borrowerDisplayName}, ${@dates.local(clash.startDate, clash.dueDate)})}">
+              Kim has it reserved for 12 Jul 2027 – 14 Jul 2027.</p>
           </div>
           <div class="loan-actions">
-            <form th:unless="${passed}" th:action="@{/loans/{id}/extension/accept(id=${loan.id})}" method="post">
+            <form th:unless="${passed or clash != null}" th:action="@{/loans/{id}/extension/accept(id=${loan.id})}" method="post">
               <input type="hidden" name="dueDate" th:value="${loan.extensionDueDate}">
               <button type="submit" class="button" th:text="#{loans.acceptExtension(${@dates.local(loan.extensionDueDate)})}">Extend to 24 Nov 2026</button>
             </form>

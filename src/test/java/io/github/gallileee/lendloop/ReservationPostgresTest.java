@@ -138,8 +138,8 @@ class ReservationPostgresTest {
 	@Test
 	void theQueriesWorkOnPostgres() {
 		Loan first = loanService.request(tent.getId(), people.get(0), null, today.plusDays(1), today.plusDays(2));
-		loanService.approve(first.getId(), owner, null);
 		loanService.request(tent.getId(), people.get(1), null, today.plusDays(2), today.plusDays(4));
+		loanService.approve(first.getId(), owner, null);
 		assertThat(loanService.overview(owner).promised()).hasSize(1);
 		assertThat(loanService.clashes(loanService.overview(owner).incomingRequests())).hasSize(1);
 		assertThat(loanService.dueDateRanges(List.of(tent.getId())).get(tent.getId()).max()).isEqualTo(today);

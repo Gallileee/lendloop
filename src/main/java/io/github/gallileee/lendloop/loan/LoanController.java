@@ -6,6 +6,7 @@ import io.github.gallileee.lendloop.web.Messages;
 import java.time.LocalDate;
 import java.util.Arrays;
 import java.util.function.Supplier;
+import java.util.stream.Stream;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.dao.OptimisticLockingFailureException;
 import org.springframework.format.annotation.DateTimeFormat;
@@ -43,7 +44,8 @@ public class LoanController {
 		model.addAttribute("overview", overview);
 		model.addAttribute("extensionRanges", loanService.extensionRanges(overview.borrowed()));
 		model.addAttribute("today", dates.today());
-		model.addAttribute("clashes", loanService.clashes(overview.incomingRequests()));
+		model.addAttribute("clashes", loanService.clashes(
+				Stream.concat(overview.incomingRequests().stream(), overview.extensionRequests().stream()).toList()));
 		model.addAttribute("dueDates", loanService.dueDateRanges(
 				overview.incomingRequests().stream().map(l -> l.getItem().getId()).distinct().toList()));
 		return "loans/list";

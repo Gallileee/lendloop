@@ -409,7 +409,7 @@ public class LoanService {
 	}
 
 	// For each open request, what already takes its days (or, for a request for now, the thing itself), if
-	// anything: the owner can then only decline it.
+	// anything: the owner can then only decline it. A request for more time is one for the days up to then.
 	@Transactional(readOnly = true)
 	public Map<Long, Loan> clashes(Collection<Loan> requests) {
 		Map<Long, List<Loan>> taking = taking(requests.stream().map(l -> l.getItem().getId()).toList());
@@ -417,9 +417,10 @@ public class LoanService {
 		Map<Long, Loan> clashes = new HashMap<>();
 		for (Loan request : requests) {
 			LocalDate from = request.isForDays() && request.getStartDate().isAfter(today) ? request.getStartDate() : today;
-			LocalDate until = request.isForDays() ? request.getDueDate() : today;
+			LocalDate until = request.isExtensionOpen() ? request.getExtensionDueDate()
+					: request.isForDays() ? request.getDueDate() : today;
 			taking.getOrDefault(request.getItem().getId(), List.of()).stream()
-				.filter(l -> l.takes(from, until, today))
+				.filter(l -> !l.getId().equals(request.getId()) && l.takes(from, until, today))
 				.findFirst()
 				.ifPresent(l -> clashes.put(request.getId(), l));
 		}

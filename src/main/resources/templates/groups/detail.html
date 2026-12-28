@@ -125,6 +125,8 @@
                   <textarea name="message" rows="2" maxlength="300"
                             th:placeholder="#{group.ask.message.placeholder}"></textarea>
                 </label>
+                <p th:if="${active != null}" class="hint" th:text="#{group.reserve.from(${@dates.local(range.min)})}">Someone
+                  has it now. It should be free from 18 Nov 2026.</p>
                 <fieldset class="days">
                   <legend><th:block th:text="#{group.ask.days}">For certain days</th:block>
                     <span th:if="${active == null}" class="muted" th:text="#{common.optional}">(optional)</span></legend>

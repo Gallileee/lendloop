@@ -116,7 +116,7 @@ class ReservationTests extends LoanFriends {
 		refused(kim, catan, 5, 9, "It's lent out and due back on " + dates.format(due) + ". Pick days after that and after today.");
 		refused(kim, catan, 1, 2, "It's lent out and due back on " + dates.format(due) + ". Pick days after that and after today.");
 		String group = page(kim, "/groups/" + flat.getId());
-		assertThat(group).contains("Reserve for later").contains("min=\"" + due.plusDays(1) + "\"");
+		assertThat(group).contains("It should be free from " + dates.format(due.plusDays(1))).contains("Reserve for later").contains("min=\"" + due.plusDays(1) + "\"");
 		Long id = reserve(kim, catan, 6, 9);
 
 		// Sam still has it, so it can't be handed over, and can't stay longer.
@@ -125,6 +125,18 @@ class ReservationTests extends LoanFriends {
 		send(sam, "/loans/" + loanId + "/extension", "dueDate", in(6))
 			.andExpect(flash().attribute("error", "It's reserved from " + dates.format(in(6)) + ", so it has to be back before that."));
 		assertThat(page(sam, "/loans")).doesNotContain("Ask for more time");
+	}
+
+	// Sam asked for more time before Kim's reservation was agreed to.
+	@Test
+	void moreTimeThatRunsIntoAReservationCanOnlyBeDeclined() throws Exception {
+		send(sam, "/loans/" + loanId + "/extension", "dueDate", in(8)).andExpect(flash().attributeExists("message"));
+		assertThat(page(alex, "/loans")).contains("Extend to " + dates.format(in(8)));
+		reserve(kim, catan, 7, 9);
+		assertThat(page(alex, "/loans")).contains("You have promised it to Kim for " + days(7, 9)).doesNotContain("Extend to");
+		send(alex, "/loans/" + loanId + "/extension/accept", "dueDate", in(8))
+			.andExpect(flash().attribute("error", "It's reserved from " + dates.format(in(7)) + ", so it has to be back before that."));
+		assertThat(loan().getDueDate()).isEqualTo(due);
 	}
 
 	@Test
