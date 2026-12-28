@@ -40,6 +40,15 @@ class StylesheetTests extends WebTest {
 		mvc.perform(get("/css/app-00000000000000000000000000000000.css")).andExpect(status().isNotFound());
 	}
 
+	// That address stays the same when the content changes, so a browser must not keep it.
+	@Test
+	void theAddressWithoutAHashIsNotKept() throws Exception {
+		mvc.perform(get("/css/app.css"))
+			.andExpect(status().isOk())
+			.andExpect(content().bytes(stylesheet))
+			.andExpect(header().string("Cache-Control", containsString("no-store")));
+	}
+
 	@Test
 	void pagesAreStillNeverStored() throws Exception {
 		mvc.perform(get("/login")).andExpect(header().string("Cache-Control", containsString("no-store")));

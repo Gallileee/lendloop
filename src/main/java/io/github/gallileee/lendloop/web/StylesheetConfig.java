@@ -15,10 +15,16 @@ public class StylesheetConfig implements WebMvcConfigurer {
 
 	@Override
 	public void addResourceHandlers(ResourceHandlerRegistry registry) {
+		VersionResourceResolver byContent = new VersionResourceResolver().addContentVersionStrategy("/**");
+		// Gives pages the address with the hash. Asked for without it, the file isn't kept.
 		registry.addResourceHandler("/css/**")
+			.addResourceLocations("classpath:/static/css/")
+			.resourceChain(true)
+			.addResolver(byContent);
+		registry.addResourceHandler("/css/app-*.css")
 			.addResourceLocations("classpath:/static/css/")
 			.setCacheControl(CacheControl.maxAge(Duration.ofDays(365)).cachePublic().immutable())
 			.resourceChain(true)
-			.addResolver(new VersionResourceResolver().addContentVersionStrategy("/**"));
+			.addResolver(byContent);
 	}
 }
