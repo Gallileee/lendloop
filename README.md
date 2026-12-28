@@ -222,6 +222,7 @@ The HTTP tests extend `WebTest`. It deliberately has **no test transaction**: ea
 - `ItemPhotoTests`: photos over HTTP: where they show, the headers, who gets them and who doesn't (strangers, after leaving the group, an item no longer offered, an old address), replacing, removing, deletion with the item and the account, the messages for bad files, and no picture data loaded by the lists.
 - `PhotoConverterTest` (no Spring): scaling, all eight EXIF orientations, no metadata left, other formats refused, 3,000 randomly damaged files, huge dimensions in a small file, a PNG text that unpacks to 50 MB, and a progressive JPEG with thousands of scans.
 - `ItemPhotoServerTests`: uploads to a running Tomcat, with its limits: the CSRF token in a multipart form, a file over the photo limit, one over the server's limit, a broken request, and slow uploads that don't hold up anyone else.
+- `CompiledTemplatesTests`: pages look the same once Spring has compiled the templates' expressions.
 - `CompressionTests`: a running Tomcat gzips pages and the stylesheet for browsers that accept it, and they unpack to the same content.
 - `PhotoMemoryTest`: large see-through and 16-bit pictures converted in a JVM with an 85 MB heap, and the message when memory does run out.
 - `MyThingsSearchTests`: text, category and state on My things, nonsense in the address, stable pages that keep the search, and the same number of queries for one item as for fifteen.

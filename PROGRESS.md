@@ -1,5 +1,11 @@
 # Progress log
 
+## 2026-12-28: Compiled template expressions
+
+`spring.thymeleaf.enable-spring-el-compiler=true`. The group page looks up `${item.name}` and the like by reflection for every item; Spring now compiles an expression after about 100 evaluations. The group page with 88 kB of HTML went from 8.7 to 5.8 ms (medians of 10 runs, alternating; faster in all 10). When a compiled expression meets an object it doesn't fit, Spring evaluates it the old way.
+
+Checked by running the demo with the setting on and off and comparing 2100 pages of three users and a visitor, error pages included: the same HTML.
+
 ## 2026-12-28: The stylesheet is downloaded once
 
 Its address now holds a hash of its content (`/css/app-<hash>.css`), and browsers may keep it for a year; before, Spring Security's `no-store` applied to it too. Eight pages in Edge: 8 downloads (35.1 kB) -> 1 (4.4 kB). A changed stylesheet gets a new address, and an address with another hash is a 404, so a browser never keeps the wrong file. Pages and photos keep the headers they had.
