@@ -8,7 +8,15 @@ When an owner gives a thing or some days of it to one person, the others who ask
 
 The new PostgreSQL tests found two deadlocks before anyone else could. A request that slipped in between "lock the open loans" and "lock the item" was locked in the wrong order; now requests for an owner's things and whatever gives them away follow each other by the owner's row (4,500 random steps by six threads: 6 deadlocks in 1,800 steps before, none after). And deleting an account while its request was moved to the list deadlocked in 9 of 10 runs; the deletion now locks the account's open requests first.
 
-Verified: `./mvnw verify` on Java 17: 836 tests, 0 failures, 0 skipped (Docker was running). Nine mutants of the line, turns, locks and emails all fail a test. The jar in demo mode with a scripted Edge at 375 and 1200 px in both languages: no overflow, no missing texts, no console errors; asking for taken days, waiting for them, and asking when it's the turn by keyboard, and the email about the turn in the log.
+An independent tester then found six more problems, all fixed with a test each:
+- Someone the mail server refused stayed "about to get a turn", so nobody outside the line could ever ask. A failed email is now recorded, and whoever has one blocks nobody.
+- Leaving a group during a request or an approval left an entry behind that blocked the thing and still showed it to the person. People are locked before their membership ends, and such an entry counts for nothing.
+- Leaving while the owner lent the thing deadlocked, with an error page. One lock order for everything, and a page that says to try again if it ever happens.
+- Requests for a thing that is no longer lent stayed open, and requests that were impossible before the upgrade did too.
+- An approval with 299 other requests took 11 seconds, because each closed request flushed and read the whole line again. Now 0.2 s.
+- A server that stopped between claiming and sending the email about a turn never sent it.
+
+Verified: `./mvnw verify` on Java 17: 847 tests, 0 failures, 0 skipped (Docker was running). Nine mutants of the line, turns, locks and emails all fail a test. The jar in demo mode with a scripted Edge at 375 and 1200 px in both languages: no overflow, no missing texts, no console errors; asking for taken days, waiting for them, and asking when it's the turn by keyboard, and the email about the turn in the log.
 
 Not done: the length of a turn per thing, showing the place in line. Not verified: a server that really sleeps (Render); the tests set the times back instead.
 

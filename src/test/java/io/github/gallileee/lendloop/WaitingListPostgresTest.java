@@ -4,13 +4,20 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import io.github.gallileee.lendloop.group.AppGroup;
 import io.github.gallileee.lendloop.group.GroupForm;
+import io.github.gallileee.lendloop.group.GroupNotFoundException;
 import io.github.gallileee.lendloop.group.GroupService;
+import io.github.gallileee.lendloop.group.MemberNotFoundException;
 import io.github.gallileee.lendloop.item.Category;
 import io.github.gallileee.lendloop.item.Item;
+import io.github.gallileee.lendloop.item.ItemForm;
+import io.github.gallileee.lendloop.item.ItemNotFoundException;
 import io.github.gallileee.lendloop.item.ItemRepository;
+import io.github.gallileee.lendloop.item.ItemService;
 import io.github.gallileee.lendloop.loan.LendingModel;
+import io.github.gallileee.lendloop.loan.LoanNotFoundException;
 import io.github.gallileee.lendloop.loan.LoanRuleException;
 import io.github.gallileee.lendloop.loan.LoanService;
+import io.github.gallileee.lendloop.loan.WaitingList;
 import io.github.gallileee.lendloop.security.AccountDeletionService;
 import io.github.gallileee.lendloop.user.AppUser;
 import io.github.gallileee.lendloop.user.AppUserRepository;
@@ -18,8 +25,10 @@ import java.time.Instant;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.Random;
 import java.util.concurrent.CyclicBarrier;
+import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
@@ -71,6 +80,13 @@ class WaitingListPostgresTest {
 	@Autowired
 	AccountDeletionService accounts;
 
+	@Autowired
+	ItemService itemService;
+
+	@Autowired
+	WaitingList list;
+
+	AppGroup group;
 	Long owner;
 	Item tent;
 	List<Long> people = new ArrayList<>();
@@ -83,7 +99,7 @@ class WaitingListPostgresTest {
 		owner = alex.getId();
 		GroupForm form = new GroupForm();
 		form.setName("Campers");
-		AppGroup group = groups.create(owner, form);
+		group = groups.create(owner, form);
 		for (int i = 0; i < PEOPLE; i++) {
 			Long id = person("P" + i, unique).getId();
 			groups.join(group.getInviteToken(), id);
@@ -182,9 +198,125 @@ class WaitingListPostgresTest {
 		assertThat(users.existsById(people.get(1))).isFalse();
 	}
 
+	private interface Doing {
+
+		void run() throws Exception;
+	}
+
+	// Every two of the things people can do, at the same moment: none of them may fail on a lock or leave
+	// anything behind that LendingModel.check finds.
+	@Test
+	void everyTwoActionsAtOnce() throws Exception {
+		List<String> names = List.of("approve", "decline", "withdraw", "callOff", "cancelReservation", "handOver", "lendOutside",
+				"askNow", "askLater", "join", "stop", "useTurn", "leave", "remove", "leaveOther", "unlist", "deleteItem", "deleteAccount",
+				"moveOn", "expire", "deleteGroup");
+		ExecutorService threads = Executors.newFixedThreadPool(2);
+		String unique = "@pairs.example.com";
+		try {
+			for (int a = 0; a < names.size(); a++) {
+				for (int b = a; b < names.size(); b++) {
+					String when = names.get(a) + " and " + names.get(b);
+					// Bob has a turn and asked for later days, Cid asked for now, Dan has a reservation, Eve waits.
+					String at = "." + a + "." + b + unique;
+					AppUser alex = person("Alex", at);
+					GroupForm form = new GroupForm();
+					form.setName("Pair");
+					AppGroup pair = groups.create(alex.getId(), form);
+					List<Long> four = new ArrayList<>();
+					for (String name : List.of("Bob", "Cid", "Dan", "Eve")) {
+						four.add(person(name, at).getId());
+						groups.join(pair.getInviteToken(), four.get(four.size() - 1));
+					}
+					Long bob = four.get(0);
+					Long eve = four.get(3);
+					Long thing = items.save(new Item(alex, "Thing", null, Category.OUTDOOR, true)).getId();
+					Long cids = loanService.request(thing, four.get(1), null).getId();
+					Long bobs = loanService.request(thing, bob, null, today.plusDays(20), today.plusDays(25)).getId();
+					Long dans = loanService.request(thing, four.get(2), null, today.plusDays(30), today.plusDays(35)).getId();
+					loanService.approve(dans, alex.getId(), null);
+					jdbc.update("insert into waiting (item_id, user_id, since, turn_until, told_at) values (?, ?, now(), now() + interval '1 day', now())", thing, bob);
+					jdbc.update("insert into waiting (item_id, user_id, since, start_date, due_date) values (?, ?, now(), ?, ?)", thing, eve,
+							today.plusDays(30), today.plusDays(31));
+					Long bobsPlace = jdbc.queryForObject("select id from waiting where user_id = ?", Long.class, bob);
+					var actions = Map.<String, Doing>ofEntries(
+							Map.entry("approve", () -> loanService.approve(bobs, alex.getId(), null)),
+							Map.entry("decline", () -> loanService.decline(bobs, alex.getId())),
+							Map.entry("withdraw", () -> loanService.cancel(bobs, bob)),
+							Map.entry("callOff", () -> loanService.callOff(dans, alex.getId())),
+							Map.entry("cancelReservation", () -> loanService.cancel(dans, four.get(2))),
+							Map.entry("handOver", () -> loanService.handOver(dans, alex.getId())),
+							Map.entry("lendOutside", () -> loanService.lendToOutsider(thing, alex.getId(), "Grandma", today.plusDays(22))),
+							Map.entry("askNow", () -> loanService.request(thing, bob, null)),
+							Map.entry("askLater", () -> loanService.request(thing, eve, null, today.plusDays(21), today.plusDays(22))),
+							Map.entry("join", () -> list.join(thing, bob, today.plusDays(34), today.plusDays(36))),
+							Map.entry("stop", () -> list.leave(bobsPlace, bob)),
+							Map.entry("useTurn", () -> loanService.requestInstead(bobsPlace, bob, null, null)),
+							Map.entry("leave", () -> groups.leave(pair.getId(), bob)),
+							Map.entry("remove", () -> groups.removeMember(pair.getId(), alex.getId(), bob)),
+							Map.entry("leaveOther", () -> groups.leave(pair.getId(), four.get(2))),
+							Map.entry("unlist", () -> {
+								ItemForm hidden = new ItemForm();
+								hidden.setName("Thing");
+								hidden.setCategory(Category.OUTDOOR);
+								hidden.setAvailable(false);
+								itemService.update(thing, alex.getId(), hidden);
+							}),
+							Map.entry("deleteItem", () -> itemService.delete(thing, alex.getId())),
+							Map.entry("deleteAccount", () -> accounts.delete(bob, "secret", "127.0.0.1")),
+							Map.entry("moveOn", () -> LendingModel.moveOn(app, thing)),
+							Map.entry("expire", () -> loanService.expirePast()),
+							Map.entry("deleteGroup", () -> groups.delete(pair.getId(), alex.getId(), "Pair")));
+					CyclicBarrier start = new CyclicBarrier(2);
+					List<Future<?>> running = new ArrayList<>();
+					for (String name : List.of(names.get(a), names.get(b))) {
+						running.add(threads.submit(() -> {
+							start.await(10, TimeUnit.SECONDS);
+							actions.get(name).run();
+							return null;
+						}));
+					}
+					for (Future<?> one : running) {
+						try {
+							one.get(30, TimeUnit.SECONDS);
+						}
+						catch (ExecutionException e) {
+							assertThat(e.getCause()).as(when).isInstanceOfAny(LoanRuleException.class, GroupNotFoundException.class,
+									MemberNotFoundException.class, ItemNotFoundException.class, LoanNotFoundException.class,
+									ItemService.ItemReservedException.class, ItemService.ItemLentOutException.class);
+						}
+					}
+					if (items.existsById(thing)) {
+						new LendingModel(app, pair.getId(), thing, alex.getId(), four).check(when);
+						items.deleteById(thing);
+					}
+				}
+			}
+		}
+		finally {
+			threads.shutdownNow();
+		}
+	}
+
+	// It took 11 seconds, growing with the square of the number of requests.
+	@Test
+	void anApprovalWithHundredsOfOtherRequests() {
+		List<Long> ids = new ArrayList<>();
+		for (int i = 0; i < 300; i++) {
+			Long id = person("Q" + i, "@many" + System.nanoTime() + ".example.com").getId();
+			groups.join(group.getInviteToken(), id);
+			ids.add(loanService.request(tent.getId(), id, null, today.plusDays(3), today.plusDays(4)).getId());
+		}
+		long start = System.nanoTime();
+		loanService.approve(ids.get(0), owner, null);
+		long millis = (System.nanoTime() - start) / 1_000_000;
+		System.out.println("Approval with 299 others: " + millis + " ms");
+		assertThat(millis).isLessThan(4000);
+		assertThat(jdbc.queryForObject("select count(*) from waiting where item_id = ?", Long.class, tent.getId())).isEqualTo(299);
+	}
+
 	@Test
 	void sixPeopleAndTheOwnerDoingRandomThingsAtOnce() throws Exception {
-		LendingModel model = new LendingModel(app, tent.getId(), owner, people);
+		LendingModel model = new LendingModel(app, group.getId(), tent.getId(), owner, people);
 		AtomicInteger done = new AtomicInteger();
 		AtomicInteger tryAgain = new AtomicInteger();
 		ExecutorService threads = Executors.newFixedThreadPool(6);

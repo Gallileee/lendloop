@@ -32,12 +32,14 @@ public class LoanController {
 
 	private final LoanService loanService;
 	private final WaitingList waiting;
+	private final WaitingTurns turns;
 	private final Dates dates;
 	private final Messages messages;
 
-	public LoanController(LoanService loanService, WaitingList waiting, Dates dates, Messages messages) {
+	public LoanController(LoanService loanService, WaitingList waiting, WaitingTurns turns, Dates dates, Messages messages) {
 		this.loanService = loanService;
 		this.waiting = waiting;
+		this.turns = turns;
 		this.dates = dates;
 		this.messages = messages;
 	}
@@ -83,6 +85,9 @@ public class LoanController {
 			catch (LoanRuleException e) {
 				if (WORTH_WAITING.contains(e.getCodes()[0])) {
 					redirect.addFlashAttribute("waitOffer", new WaitOffer(itemId, groupId, from, until));
+				}
+				if (e.getCodes()[0].equals("waiting.rule.othersFirst")) {
+					turns.nudge(itemId);
 				}
 				throw e;
 			}

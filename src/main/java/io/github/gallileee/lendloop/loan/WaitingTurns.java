@@ -4,9 +4,7 @@ import io.github.gallileee.lendloop.mail.Mailer;
 import io.github.gallileee.lendloop.user.AppUser;
 import io.github.gallileee.lendloop.user.AppUserRepository;
 import io.github.gallileee.lendloop.user.EmailList;
-import java.util.HashSet;
 import java.util.List;
-import java.util.Set;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.boot.context.event.ApplicationReadyEvent;
@@ -25,9 +23,10 @@ import org.springframework.transaction.event.TransactionalEventListener;
 // through regularly and at every start. The next person's day begins when it is given, so nobody loses
 // time to a sleeping server; until then others can't ask before them (WaitingList.isJumpingTheLine).
 //
-// Each turn is announced once: whoever sends the email claims it first. If the mail server refuses it, the
-// turn goes to the next in line, and the one who couldn't be told is tried again in a later run. The other
-// emails here are sent once and not retried; the Loans page says the same.
+// Each turn is announced once: whoever sends the email claims it first, and records when it is sent. Only if the
+// server stops between those two is it sent again, after a few minutes: better twice than never. If the mail
+// server refuses it, the turn goes to the next in line, and the one who couldn't be told is tried again after an
+// hour. The other emails here are sent once and not retried; the Loans page says the same.
 @Component
 class WaitingTurns {
 
@@ -57,26 +56,45 @@ class WaitingTurns {
 		moveAllOn();
 	}
 
+	// Someone was just told that others are first in line, so the line had better move.
+	@Async("applicationTaskExecutor")
+	void nudge(Long itemId) {
+		moveOn(itemId);
+	}
+
 	@Scheduled(cron = "${lendloop.waiting.cron}")
 	void regularly() {
 		moveAllOn();
 	}
 
 	void moveAllOn() {
+		for (Long itemId : list.itemsWithImpossibleRequests()) {
+			try {
+				list.closeImpossible(itemId);
+			}
+			catch (RuntimeException e) {
+				log.warn("Could not close the requests for item {} that can't be met; trying again next time", itemId, e);
+			}
+		}
 		list.itemsWaitedFor().forEach(this::moveOn);
 	}
 
 	// Nothing here may stop the next item or person: the next run tries again.
 	void moveOn(Long itemId) {
-		Set<Long> failed = new HashSet<>();
 		try {
 			boolean again = true;
 			while (again) {
 				again = false;
-				for (Long waitingId : list.giveTurns(itemId, failed)) {
-					if (list.claimEmail(waitingId) && !announce(waitingId)) {
-						list.takeTurnBack(waitingId);
-						failed.add(waitingId);
+				for (Long waitingId : list.giveTurns(itemId)) {
+					if (!list.claimEmail(waitingId)) {
+						continue;
+					}
+					if (announce(waitingId)) {
+						list.told(waitingId);
+					}
+					else {
+						// The next in line, who may have the turn now, is told in the next round.
+						list.couldNotTell(waitingId);
 						again = true;
 					}
 				}

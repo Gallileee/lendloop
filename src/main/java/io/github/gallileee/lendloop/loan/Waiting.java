@@ -53,8 +53,15 @@ public class Waiting {
 	@Column(name = "turn_until")
 	private Instant turnUntil;
 
+	@Column(name = "claimed_at")
+	private Instant claimedAt;
+
 	@Column(name = "told_at")
 	private Instant toldAt;
+
+	// The last email about a turn failed (V28).
+	@Column(name = "untold_since")
+	private Instant untoldSince;
 
 	protected Waiting() {
 		// for JPA
@@ -117,6 +124,17 @@ public class Waiting {
 		return turnUntil != null && turnUntil.isAfter(now);
 	}
 
+	// Whether nobody else can ask for these days before them. That always ends by itself: with the turn, and
+	// without one at the latest when giving them a turn has failed (WaitingTurns).
+	boolean isFirst(Instant now) {
+		return untoldSince == null && (hasTurn(now) || (turnUntil == null && canBeTold()));
+	}
+
+	// An email to them has just failed; not worth another try yet.
+	boolean isUnreachable(Instant retryAfter) {
+		return untoldSince != null && claimedAt != null && claimedAt.isAfter(retryAfter);
+	}
+
 	// Without an email they wouldn't know that it is their turn, so they don't get one.
 	boolean canBeTold() {
 		return user.mayBeEmailed(EmailList.REQUESTS);
@@ -160,5 +178,9 @@ public class Waiting {
 
 	public Instant getToldAt() {
 		return toldAt;
+	}
+
+	public Instant getUntoldSince() {
+		return untoldSince;
 	}
 }

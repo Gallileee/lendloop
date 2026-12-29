@@ -164,7 +164,9 @@ public class LoanService {
 		if (forDays) {
 			validDays(from, until, dates.today());
 		}
-		if (users.findAndLock(ownerId).isEmpty()) {
+		// Asked again now that neither can leave the group or their account.
+		waiting.lockWithOwner(itemId, borrowerId);
+		if (!members.shareAGroup(borrowerId, ownerId)) {
 			throw new LoanRuleException("loan.rule.noSuchItem");
 		}
 		expirePast(loans.findPastRequest(itemId, borrowerId, dates.today()));
@@ -275,11 +277,13 @@ public class LoanService {
 	// Both people, by id. If the borrower is deleting their account right now, this waits until that is done.
 	// The other way round, the deletion waits for this and then finds a loan that isn't back yet.
 	private void lockPeople(Long loanId, Long ownerId) {
-		loans.findBorrowerId(loanId, ownerId).ifPresent(borrowerId -> Stream.of(borrowerId, ownerId).sorted().forEach(id -> {
-			if (users.findAndLock(id).isEmpty()) {
+		loans.findBorrowerId(loanId, ownerId).ifPresent(borrowerId -> {
+			boolean bothThere = Stream.of(borrowerId, ownerId).sorted().allMatch(id -> users.findAndLock(id).isPresent());
+			// It was there a moment ago: deleted with an account, or with the thing.
+			if (!bothThere || !loans.existsById(loanId)) {
 				throw new LoanRuleException("loan.rule.gone");
 			}
-		}));
+		});
 	}
 
 	// The owner can't lend it after all.

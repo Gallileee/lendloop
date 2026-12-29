@@ -89,6 +89,11 @@ public class ItemService {
 	// photo: null keeps the one it has, unless the form says to remove it.
 	@Transactional
 	public Item update(Long id, Long ownerId, ItemForm form, ConvertedPhoto photo) {
+		boolean wasLent = getOwned(id, ownerId).isAvailable();
+		if (wasLent && !form.isAvailable()) {
+			// It ends its open requests, so everything is locked as for deleting it.
+			lock(id, ownerId);
+		}
 		Item item = getOwned(id, ownerId);
 		item.update(form.getName().trim(), blankToNull(form.getDescription()), form.getCategory(), form.isAvailable());
 		item.setIsbn(Isbn.parse(form.getIsbn()).orElse(null));
@@ -99,9 +104,7 @@ public class ItemService {
 			item.setPhotoVersion(null);
 			photos.deleteByItemId(id);
 		}
-		if (!item.isAvailable()) {
-			// Written first, which takes the row's lock: whoever starts waiting (WaitingList.join) sees the
-			// change, or is seen here.
+		if (wasLent && !item.isAvailable()) {
 			items.flush();
 			goneListeners.forEach(l -> l.itemGone(item, false));
 		}
@@ -128,10 +131,8 @@ public class ItemService {
 	@Transactional
 	public void delete(Long id, Long ownerId) {
 		Item item = getOwned(id, ownerId);
-		// Locked, so it can't be lent or promised at the same moment. Its open loans first, in the order in
-		// which LoanService locks them, because deleting the item deletes them too.
-		items.lockOpenLoans(id);
-		items.findAndLock(id);
+		// Its open loans too, because deleting the item deletes them.
+		lock(id, ownerId);
 		if (items.isLentOut(id)) {
 			throw new ItemLentOutException();
 		}
@@ -141,6 +142,14 @@ public class ItemService {
 		}
 		goneListeners.forEach(l -> l.itemGone(item, true));
 		items.delete(item);
+	}
+
+	// Locked, so it can't be asked for, lent or promised at the same moment, in the order in which LoanService
+	// does it: the owner, the open loans, the item.
+	private void lock(Long id, Long ownerId) {
+		users.findAndLock(ownerId);
+		items.lockOpenLoans(id);
+		items.findAndLock(id);
 	}
 
 	public static class ItemLentOutException extends RuntimeException {

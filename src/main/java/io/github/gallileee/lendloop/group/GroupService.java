@@ -132,6 +132,7 @@ public class GroupService {
 		if (ownerId.equals(memberUserId)) {
 			throw new GroupRuleException("group.rule.removeSelf");
 		}
+		users.findAndLock(memberUserId);
 		GroupMember member = otherMember(groupId, memberUserId);
 		String name = member.getUser().getDisplayName();
 		members.delete(member);
@@ -166,6 +167,7 @@ public class GroupService {
 		}
 		String name = group.getName();
 		List<Long> formerMembers = members.findUserIdsByGroupId(groupId);
+		formerMembers.forEach(users::findAndLock);
 		members.deleteByGroupId(groupId);
 		groups.deleteById(groupId);
 		return new Ended(name, membershipsEnded(formerMembers, ownerId));
@@ -200,6 +202,7 @@ public class GroupService {
 	// with the other person.
 	@Transactional
 	public int leave(Long groupId, Long userId) {
+		users.findAndLock(userId);
 		GroupMember me = membership(groupId, userId);
 		if (me.isOwner()) {
 			throw new OwnerCannotLeaveException();
@@ -208,6 +211,9 @@ public class GroupService {
 		return membershipsEnded(Set.of(userId), userId);
 	}
 
+	// Whoever's membership ends is locked before it does (AppUserRepository.findAndLock), so that no request
+	// and no place in a line starts between them and someone else at the same moment (LoanService.request).
+	//
 	// The deleted memberships are written first, so the "do they still share a group?" queries
 	// that follow see the group as it is now.
 	private int membershipsEnded(Collection<Long> userIds, Long actorId) {

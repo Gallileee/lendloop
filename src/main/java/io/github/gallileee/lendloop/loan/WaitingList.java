@@ -54,6 +54,12 @@ public class WaitingList implements ItemGoneListener {
 	// How many different days one person can wait for of one thing.
 	static final int MAX_PER_ITEM = 5;
 	private static final int FREE_DAYS_SHOWN = 3;
+	// After a failed email.
+	private static final Duration RETRY = Duration.ofHours(1);
+	// How long sending one email can take; after that whoever claimed it is gone.
+	private static final Duration SENDING = Duration.ofMinutes(10);
+	// Requests older than this that were already impossible close without an email.
+	private static final Duration NEWS = Duration.ofDays(30);
 
 	private final WaitingRepository waiting;
 	private final LoanRepository loans;
@@ -141,6 +147,8 @@ public class WaitingList implements ItemGoneListener {
 	// Without days: for as soon as it is free. Asking twice keeps the one entry.
 	@Transactional
 	public Item join(Long itemId, Long userId, LocalDate from, LocalDate until) {
+		// Like a request: leaving a group waits for this, or this sees that they left.
+		lockWithOwner(itemId, userId);
 		// Locked, so the entry can't slip in behind a review that is just being done and wait for nothing, or
 		// behind its owner taking it off the shelf.
 		Item item = items.findAndLock(itemId)
@@ -181,10 +189,19 @@ public class WaitingList implements ItemGoneListener {
 		return item;
 	}
 
+	// Both people by id, before anything is read of what they share.
+	void lockWithOwner(Long itemId, Long userId) {
+		Stream.concat(items.findOwnerId(itemId).stream(), Stream.of(userId)).distinct().sorted().forEach(id -> {
+			if (users.findAndLock(id).isEmpty()) {
+				throw new LoanRuleException("loan.rule.noSuchItem");
+			}
+		});
+	}
+
 	// Someone else's entry, or one that is gone, simply isn't there.
 	@Transactional
 	public void leave(Long waitingId, Long userId) {
-		Long itemId = waiting.findWithParties(waitingId).map(w -> w.getItem().getId()).orElse(null);
+		Long itemId = waiting.findItemId(waitingId).orElse(null);
 		if (waiting.deleteOwn(waitingId, userId) > 0) {
 			review(List.of(itemId));
 		}
@@ -259,7 +276,7 @@ public class WaitingList implements ItemGoneListener {
 		List<Days> taken = Stream.concat(taking.stream().filter(l -> !l.takenUntil(today).isBefore(today))
 			.map(l -> new Days(l.getStatus() == LoanStatus.ACTIVE ? today : l.getStartDate(), l.takenUntil(today))),
 				line.stream()
-					.filter(w -> !w.getUser().getId().equals(userId) && w.hasTurn(now) && !w.isPast(today))
+					.filter(w -> !w.getUser().getId().equals(userId) && w.isFirst(now) && w.hasTurn(now) && !w.isPast(today))
 					.map(w -> w.wanted(today)))
 			.toList();
 		return Days.free(taken, new Days(today, today.plusDays(LoanService.MAX_LOAN_DAYS)));
@@ -339,7 +356,7 @@ public class WaitingList implements ItemGoneListener {
 		}
 		return line.stream()
 			.filter(w -> !w.getUser().getId().equals(userId) && !w.isPast(today))
-			.filter(w -> w.hasTurn(now) || (w.getTurnUntil() == null && w.canBeTold()))
+			.filter(w -> w.isFirst(now))
 			.anyMatch(w -> w.wanted(today).overlaps(asked) && w.isFree(taking, today));
 	}
 
@@ -380,27 +397,7 @@ public class WaitingList implements ItemGoneListener {
 					w -> taker.takes(w.needed(today).from(), w.needed(today).until(), today));
 		}
 		List<Loan> taking = loans.findTaking(List.of(item.getId()));
-		List<Long> closed = new ArrayList<>();
-		for (Long id : loans.findRequestIds(item.getId())) {
-			Loan request = loans.findAndLock(id).filter(l -> l.getStatus() == LoanStatus.REQUESTED).orElse(null);
-			if (request == null) {
-				continue;
-			}
-			Waiting instead = Waiting.insteadOf(request);
-			// Their own loan isn't "someone else": the owner sees what it is about (LoanService.clashes).
-			if (instead.isPast(today) || instead.isFree(taking.stream()
-				.filter(l -> !l.isBorrowedBy(request.getBorrower().getId()))
-				.toList(), today)) {
-				continue;
-			}
-			request.markTaken(now);
-			loans.flush();
-			closed.add(id);
-			if (item.isAvailable() && waiting.findLine(List.of(item.getId())).stream()
-				.noneMatch(w -> w.getUser().getId().equals(request.getBorrower().getId()) && w.wantsSameDaysAs(instead))) {
-				waiting.saveAndFlush(instead);
-			}
-		}
+		List<Long> closed = closeImpossible(item, taking).stream().map(Loan::getId).toList();
 		List<Waiting> lostTurns = waiting.findLine(List.of(item.getId())).stream()
 			.filter(w -> w.hasTurn(now) && !w.isFree(taking, today))
 			.toList();
@@ -413,6 +410,62 @@ public class WaitingList implements ItemGoneListener {
 			events.publishEvent(new Taken(closed, toTell));
 		}
 		return closed.size();
+	}
+
+	// Closes every open request that these loans of other people are in the way of, and puts it in the line.
+	private List<Loan> closeImpossible(Item item, List<Loan> taking) {
+		LocalDate today = dates.today();
+		Instant now = clock.instant();
+		List<Waiting> line = waiting.findLine(List.of(item.getId()));
+		List<Loan> closed = new ArrayList<>();
+		List<Waiting> added = new ArrayList<>();
+		for (Loan request : loans.findRequestsAndLock(item.getId())) {
+			Long borrowerId = request.getBorrower().getId();
+			Waiting instead = Waiting.insteadOf(request);
+			// Their own loan isn't "someone else": the owner sees what it is about (LoanService.clashes).
+			if (instead.isPast(today)
+					|| instead.isFree(taking.stream().filter(l -> !l.isBorrowedBy(borrowerId)).toList(), today)) {
+				continue;
+			}
+			request.markTaken(now);
+			closed.add(request);
+			// Each person has one open request per item, so `added` can't repeat one.
+			if (item.isAvailable() && line.stream()
+				.noneMatch(w -> w.getUser().getId().equals(borrowerId) && w.wantsSameDaysAs(instead))) {
+				added.add(instead);
+			}
+		}
+		waiting.saveAll(added);
+		waiting.flush();
+		return closed;
+	}
+
+	@Transactional(readOnly = true)
+	List<Long> itemsWithImpossibleRequests() {
+		return loans.findItemIdsWithImpossibleRequests(dates.today());
+	}
+
+	// The same without a new loan that caused it: requests from before there was a waiting list, and those for
+	// "now" when a reservation begins. A thing that is just late closes nothing; it may be back any moment.
+	@Transactional
+	void closeImpossible(Long itemId) {
+		Long ownerId = items.findOwnerId(itemId).orElse(null);
+		if (ownerId == null || users.findAndLock(ownerId).isEmpty()) {
+			return;
+		}
+		items.lockOpenLoans(itemId);
+		Item item = items.findAndLock(itemId).orElse(null);
+		if (item == null) {
+			return;
+		}
+		LocalDate today = dates.today();
+		Instant news = clock.instant().minus(NEWS);
+		List<Long> toTell = closeImpossible(item, loans.findTaking(List.of(itemId)).stream()
+			.filter(l -> !l.isOverdueOn(today))
+			.toList()).stream().filter(l -> l.getRequestedAt().isAfter(news)).map(Loan::getId).toList();
+		if (!toTell.isEmpty()) {
+			events.publishEvent(new Taken(toTell, List.of()));
+		}
 	}
 
 	// To be called in the transaction that may have freed some days of the items; turns are given after it.
@@ -430,16 +483,17 @@ public class WaitingList implements ItemGoneListener {
 	// Gives a turn to everyone in line for the item whose days are free, unless
 	//   someone earlier in the line, or with a turn, is for overlapping days,
 	//   someone has just asked for such days: the owner gets as long as a turn to answer them,
-	//   we can't email them, or it has just failed (`failed`).
+	//   we can't email them, or it has just failed.
 	// Returns the entries whose turn has to be announced.
 	@Transactional
-	List<Long> giveTurns(Long itemId, Set<Long> failed) {
+	List<Long> giveTurns(Long itemId) {
 		Item item = items.findAndLock(itemId).orElse(null);
 		if (item == null) {
 			return List.of();
 		}
 		LocalDate today = dates.today();
 		Instant now = clock.instant();
+		waiting.deleteStrangers(itemId);
 		waiting.deleteOver(itemId, today, now);
 		waiting.forgetUntoldTurns(itemId, now);
 		if (!item.isAvailable()) {
@@ -463,8 +517,8 @@ public class WaitingList implements ItemGoneListener {
 		}
 		for (Waiting w : line) {
 			Days wanted = w.wanted(today);
-			if (w.hasTurn(now) || failed.contains(w.getId()) || !w.canBeTold() || !w.isFree(taking, today)
-					|| !members.shareAGroup(w.getUser().getId(), item.getOwner().getId())) {
+			if (w.hasTurn(now) || w.isUnreachable(now.minus(RETRY)) || !w.canBeTold()
+					|| !w.isFree(taking, today)) {
 				continue;
 			}
 			boolean hasToWait = spokenFor.stream().anyMatch(wanted::overlaps) || asked.stream()
@@ -479,29 +533,37 @@ public class WaitingList implements ItemGoneListener {
 		return toTell;
 	}
 
-	// Whoever gets true sends the email about this turn.
+	// Whoever gets true sends the email about this turn, and then says how it went.
 	@Transactional
 	boolean claimEmail(Long waitingId) {
-		return waiting.claimEmail(waitingId, clock.instant()) > 0;
+		Instant now = clock.instant();
+		return waiting.claimEmail(waitingId, now, now.minus(SENDING)) > 0;
 	}
 
-	// The email couldn't be sent, so the next in line has the turn; this one keeps their place.
 	@Transactional
-	void takeTurnBack(Long waitingId) {
-		waiting.takeTurns(List.of(waitingId));
+	void told(Long waitingId) {
+		waiting.recordTold(waitingId, clock.instant());
 	}
 
-	// MANDATORY: in the transaction that ended the memberships, after they are gone. Returns the items whose
-	// line is shorter now.
+	// The email couldn't be sent, so the next in line has the turn. This one keeps their place and is tried again
+	// after a while, but until an email gets through nobody has to wait for them.
+	@Transactional
+	void couldNotTell(Long waitingId) {
+		waiting.recordFailure(waitingId, clock.instant());
+	}
+
+	// MANDATORY: in the transaction that ended the memberships, after they are gone, with the people and then
+	// their open loans locked. Locks the items whose line may be shorter now, together with `freed`, whose
+	// loans have just ended, and moves those lines on afterwards.
 	@Transactional(propagation = Propagation.MANDATORY)
-	Set<Long> membershipsEnded(Collection<Long> userIds) {
-		List<Waiting> ended = waiting.findInvolving(userIds).stream()
-			.filter(w -> !members.shareAGroup(w.getUser().getId(), w.getItem().getOwner().getId()))
-			.toList();
-		if (!ended.isEmpty()) {
-			waiting.deleteByIds(ended.stream().map(Waiting::getId).toList());
+	void membershipsEnded(Collection<Long> userIds, Collection<Long> freed) {
+		Set<Long> changed = new TreeSet<>(freed);
+		for (Long itemId : waiting.findItemIdsInvolving(userIds)) {
+			if (items.findAndLock(itemId).isPresent() && waiting.deleteStrangers(itemId) > 0) {
+				changed.add(itemId);
+			}
 		}
-		return ended.stream().map(w -> w.getItem().getId()).collect(Collectors.toSet());
+		review(changed);
 	}
 
 	// MANDATORY: in the transaction that deletes the account, before it does. What they had reserved, asked for
@@ -521,15 +583,16 @@ public class WaitingList implements ItemGoneListener {
 		}
 	}
 
-	// The item isn't lent any more, or is about to be deleted; its row is locked. Open requests go only with
-	// a deleted item.
+	// The item isn't lent any more, or is about to be deleted; its open loans and then its row are locked. Open
+	// requests end with it: they are declined, or deleted with the item.
 	@Override
 	@Transactional(propagation = Propagation.MANDATORY)
 	public void itemGone(Item item, boolean deleted) {
 		Set<Long> concerned = new LinkedHashSet<>(waiting.findUserIds(item.getId()));
 		waiting.deleteByItemId(item.getId());
-		if (deleted) {
-			concerned.addAll(loans.findRequesterIds(item.getId(), dates.today()));
+		concerned.addAll(loans.findRequesterIds(item.getId(), dates.today()));
+		if (!deleted) {
+			loans.declineRequests(item.getId(), clock.instant());
 		}
 		if (!concerned.isEmpty()) {
 			events.publishEvent(new Gone(item.getOwner().getDisplayName(), concerned.stream()

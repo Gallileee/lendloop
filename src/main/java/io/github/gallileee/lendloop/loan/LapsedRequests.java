@@ -59,7 +59,7 @@ class LapsedRequests implements MembershipEndListener {
 		if (userIds.isEmpty()) {
 			return 0;
 		}
-		Set<Long> freed = new LinkedHashSet<>(waiting.membershipsEnded(userIds));
+		Set<Long> freed = new LinkedHashSet<>();
 		Instant now = clock.instant();
 		// Several requests between the same two people need one check, not one each.
 		Map<List<Long>, Boolean> together = new HashMap<>();
@@ -89,7 +89,7 @@ class LapsedRequests implements MembershipEndListener {
 			}
 		}
 		loans.flush();
-		waiting.review(freed);
+		waiting.membershipsEnded(userIds, freed);
 		// One event for the whole action, so each person gets one email for all their requests.
 		if (!lapses.isEmpty()) {
 			events.publishEvent(new RequestsLapsed(lapses));

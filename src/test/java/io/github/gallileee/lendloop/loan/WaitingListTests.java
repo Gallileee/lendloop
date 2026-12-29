@@ -364,6 +364,7 @@ class WaitingListTests extends LoanFriends {
 		assertThat(entries()).as("Lee keeps the place").isEqualTo(2);
 		turnsPass();
 		doNothing().when(mailSender).send(any(MimeMessage.class));
+		jdbc.update("update waiting set claimed_at = ? where user_id = ?", Timestamp.from(Instant.now().minusSeconds(3700)), lee.getId());
 		turns.moveAllOn();
 		told("lee");
 	}
@@ -560,6 +561,133 @@ class WaitingListTests extends LoanFriends {
 		assertThat(mail.getText()).contains("Nejbližší volné dny: ").contains(", od " + dates.format(in(21), LanguageResolver.CZECH));
 		loanService.callOff(kims, alex.getId());
 		assertThat(mails(2)).extracting(Sent::getSubject).anyMatch(s -> s.contains("vy jste na řadě"));
+	}
+
+	// What an independent tester found.
+
+	private void mailServerRefuses(String... names) {
+		org.mockito.Mockito.doAnswer(invocation -> {
+			String to = ((MimeMessage) invocation.getArgument(0)).getAllRecipients()[0].toString();
+			if (names.length == 0 || java.util.Arrays.stream(names).anyMatch(n -> to.startsWith(n + "@"))) {
+				throw new MailSendException("refused");
+			}
+			return null;
+		}).when(mailSender).send(any(MimeMessage.class));
+	}
+
+	private void settle() {
+		mails(1);
+		turns.moveAllOn();
+		org.mockito.Mockito.clearInvocations(mailSender);
+	}
+
+	@Test
+	void whoeverCantBeReachedBlocksNobody() throws Exception {
+		join(lee);
+		mailServerRefuses("lee");
+		giveBack();
+		settle();
+		send(kim, "/loans", "itemId", catan.getId()).andExpect(flash().attributeExists("message"));
+		assertThat(entries()).as("Lee keeps the place").isOne();
+	}
+
+	@Test
+	void aMailServerThatIsDownBlocksNobodyEvenInTheLine() throws Exception {
+		join(lee);
+		join(kim);
+		mailServerRefuses();
+		loanService.markReturned(loanId, alex.getId());
+		org.awaitility.Awaitility.await().untilAsserted(() -> assertThat(page(kim, "/loans")).contains("Free now"));
+		assertThat(page(lee, "/loans")).contains("Free now");
+		send(kim, "/loans/waiting/" + entryOf(kim) + "/ask").andExpect(flash().attributeExists("message"));
+	}
+
+	@Test
+	void whoeverCouldntBeReachedIsToldLater() throws Exception {
+		join(lee);
+		mailServerRefuses();
+		giveBack();
+		settle();
+		doNothing().when(mailSender).send(any(MimeMessage.class));
+		turns.moveAllOn();
+		noMail();
+		jdbc.update("update waiting set claimed_at = ?", Timestamp.from(Instant.now().minusSeconds(3700)));
+		turns.moveAllOn();
+		told("lee");
+		assertThat(page(lee, "/loans")).contains("Your turn");
+	}
+
+	@Test
+	void aTurnWhoseEmailWasBeingSentWhenTheServerStoppedIsAnnouncedAgain() throws Exception {
+		join(lee);
+		giveBack();
+		told("lee");
+		jdbc.update("update waiting set told_at = null, claimed_at = ?", Timestamp.from(Instant.now().minusSeconds(30)));
+		turns.moveAllOn();
+		noMail();
+		jdbc.update("update waiting set claimed_at = ?", Timestamp.from(Instant.now().minusSeconds(700)));
+		turns.moveAllOn();
+		told("lee");
+		turns.moveAllOn();
+		noMail();
+	}
+
+	// Left behind by a leave that overlapped something else, or by an older version.
+	@Test
+	void aLeftoverOfSomeoneOutsideTheGroupIsHarmlessAndCleanedUp() throws Exception {
+		join(lee);
+		joinDays(lee, catan, 1, 9);
+		jdbc.update("delete from group_member where user_id = ?", lee.getId());
+		assertThat(page(lee, "/loans")).doesNotContain("Catan");
+		jdbc.update("update waiting set turn_until = ? where start_date is null", Timestamp.from(Instant.now().plusSeconds(1000)));
+		assertThat(page(lee, "/loans")).doesNotContain("Catan").doesNotContain("waiting for your answer");
+		jdbc.update("update loan set status = 'RETURNED', active_item_id = null, returned_at = current_timestamp where id = ?", loanId);
+		send(kim, "/loans", "itemId", catan.getId()).andExpect(flash().attributeExists("message"));
+		told("alex");
+		turns.moveAllOn();
+		assertThat(entries()).isZero();
+		noMail();
+	}
+
+	@Test
+	void aThingThatIsntLentAnyMoreClosesItsRequests() throws Exception {
+		Long now = loanService.request(tent.getId(), kim.getId(), null).getId();
+		Long later = ask(lee, tent, 5, 6);
+		Long promised = reserve(sam, tent, 20, 21);
+		mails(4);
+		send(alex, "/items/" + tent.getId(), "name", "Tent", "category", "OUTDOOR", "_available", "on");
+		assertThat(List.of(statusOf(now), statusOf(later), statusOf(promised)))
+			.containsExactly(LoanStatus.DECLINED, LoanStatus.DECLINED, LoanStatus.RESERVED);
+		assertThat(mails(2)).allSatisfy(m -> assertThat(m.getSubject()).isEqualTo("Alex doesn't lend “Tent” any more"))
+			.extracting(m -> m.getTo()[0]).containsExactlyInAnyOrder("kim@example.com", "lee@example.com");
+	}
+
+	// Before V28 such requests stayed open. Also: a request for now when a reservation begins.
+	@Test
+	void requestsThatWereAlreadyImpossibleAreClosedByTheRegularCheck() throws Exception {
+		Long kims = ask(kim, catan, 7, 9);
+		Long lees = ask(lee, catan, 8, 12);
+		Long fine = ask(sam, catan, 20, 21);
+		mails(3);
+		jdbc.update("update loan set due_date = ? where id = ?", in(8), loanId);
+		jdbc.update("update loan set requested_at = ? where id = ?", Timestamp.from(Instant.now().minusSeconds(40 * 86400L)), lees);
+		turns.moveAllOn();
+		assertThat(List.of(statusOf(kims), statusOf(lees), statusOf(fine)))
+			.containsExactly(LoanStatus.TAKEN, LoanStatus.TAKEN, LoanStatus.REQUESTED);
+		assertThat(entries()).isEqualTo(2);
+		told("kim");
+		assertThat(page(lee, "/loans")).as("only here: it is old news").contains("Someone else got it");
+		turns.moveAllOn();
+		noMail();
+	}
+
+	@Test
+	void aThingThatIsJustLateClosesNoRequest() {
+		Long lees = ask(lee, catan, 6, 9);
+		jdbc.update("update loan set due_date = ? where id = ?", in(-1), loanId);
+		jdbc.update("update loan set start_date = ? where id = ?", today, lees);
+		turns.moveAllOn();
+		assertThat(statusOf(lees)).isEqualTo(LoanStatus.REQUESTED);
 	}
 
 	@Test

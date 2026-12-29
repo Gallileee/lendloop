@@ -33,6 +33,15 @@ public interface ItemRepository extends JpaRepository<Item, Long>, JpaSpecificat
 	@Query("select count(l) > 0 from Loan l where l.item.id = :itemId and l.status = 'RESERVED' and l.dueDate >= :today")
 	boolean isReserved(Long itemId, LocalDate today);
 
+	@Query("select i.owner.id from Item i where i.id = :id")
+	Optional<Long> findOwnerId(Long id);
+
+	// The rows of a person's things and of those they wait for, in the usual order.
+	@Query(value = """
+			select id from item where owner_id = :userId or id in (select item_id from waiting where user_id = :userId)
+			order by id for update""", nativeQuery = true)
+	List<Long> lockOf(Long userId);
+
 	// Only their rows: as entities they would be in the way of deleting their item.
 	@Query(value = """
 			select id from loan where item_id = :itemId and status in ('REQUESTED', 'RESERVED', 'ACTIVE')

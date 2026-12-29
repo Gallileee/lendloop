@@ -36,7 +36,7 @@ class WaitingListModelTest extends LoanFriends {
 			people.add(person.getId());
 		}
 		Item tent = items.save(new Item(alex, "Tent", null, Category.OUTDOOR, true));
-		LendingModel model = new LendingModel(app, tent.getId(), alex.getId(), people);
+		LendingModel model = new LendingModel(app, flat.getId(), tent.getId(), alex.getId(), people);
 		Random random = new Random(seed);
 		int done = 0;
 		for (int step = 0; step < 700; step++) {
