@@ -24,12 +24,15 @@ public class ItemService {
 	private final AppUserRepository users;
 	private final ItemPhotoRepository photos;
 	private final Dates dates;
+	private final List<ItemGoneListener> goneListeners;
 
-	public ItemService(ItemRepository items, AppUserRepository users, ItemPhotoRepository photos, Dates dates) {
+	public ItemService(ItemRepository items, AppUserRepository users, ItemPhotoRepository photos, Dates dates,
+			List<ItemGoneListener> goneListeners) {
 		this.items = items;
 		this.users = users;
 		this.photos = photos;
 		this.dates = dates;
+		this.goneListeners = goneListeners;
 	}
 
 	// One page of My things; pages count from 1, also when nothing matches. `total` counts all the
@@ -97,7 +100,10 @@ public class ItemService {
 			photos.deleteByItemId(id);
 		}
 		if (!item.isAvailable()) {
-			items.deleteReturnWatches(id);
+			// Written first, which takes the row's lock: whoever starts waiting (WaitingList.join) sees the
+			// change, or is seen here.
+			items.flush();
+			goneListeners.forEach(l -> l.itemGone(item, false));
 		}
 		return item;
 	}
@@ -117,7 +123,8 @@ public class ItemService {
 	}
 
 	// Deleting would also delete its loans (on delete cascade), so a lent-out item has to be
-	// marked as returned first. Open requests for it are simply dropped, and so is its photo.
+	// marked as returned first. Open requests for it go too, and so does its photo; whoever asked or
+	// waited for it is told (WaitingList.itemGone).
 	@Transactional
 	public void delete(Long id, Long ownerId) {
 		Item item = getOwned(id, ownerId);
@@ -132,6 +139,7 @@ public class ItemService {
 		if (items.isReserved(id, dates.today())) {
 			throw new ItemReservedException();
 		}
+		goneListeners.forEach(l -> l.itemGone(item, true));
 		items.delete(item);
 	}
 

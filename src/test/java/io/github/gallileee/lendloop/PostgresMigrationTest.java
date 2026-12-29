@@ -16,7 +16,7 @@ import io.github.gallileee.lendloop.loan.LoanRepository;
 import io.github.gallileee.lendloop.loan.LoanRuleException;
 import io.github.gallileee.lendloop.loan.LoanService;
 import io.github.gallileee.lendloop.loan.LoanStatus;
-import io.github.gallileee.lendloop.loan.ReturnWatches;
+import io.github.gallileee.lendloop.loan.WaitingList;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Instant;
@@ -75,7 +75,7 @@ class PostgresMigrationTest {
 	LoanRepository loans;
 
 	@Autowired
-	ReturnWatches watches;
+	WaitingList waitingList;
 
 	@Autowired
 	PasswordResetService passwordResets;
@@ -364,10 +364,10 @@ class PostgresMigrationTest {
 		assertThatThrownBy(() -> jdbc.update("update loan set extension_note = 'x' where id = ?", loan.getId()))
 			.as("a note without a proposal").isInstanceOf(DataIntegrityViolationException.class);
 
-		watches.watch(item, waiting.getId());
-		assertThat(watches.itemsWatchedBy(waiting.getId())).containsExactly(item);
+		waitingList.join(item, waiting.getId(), null, null);
+		assertThat(waitingList.entriesOf(waiting.getId())).singleElement()
+			.satisfies(e -> assertThat(e.waiting().getItem().getId()).isEqualTo(item));
 		loanService.markReturned(loan.getId(), owner);
-		assertThat(watches.itemsWatchedBy(waiting.getId())).isEmpty();
 	}
 
 	// Without the lock the accept would save the loan as it read it: lent out again.
@@ -403,9 +403,9 @@ class PostgresMigrationTest {
 		AppUser waiting = watcher(loan, "return-watch-waiting");
 
 		assertThatThrownBy(() -> whileUncommitted(() -> loanService.markReturned(loan.getId(), ownerOf(loan)),
-				() -> watches.watch(loan.getItem().getId(), waiting.getId())))
-			.hasMessageContaining("watch.rule.atHome");
-		assertThat(watches.itemsWatchedBy(waiting.getId())).isEmpty();
+				() -> waitingList.join(loan.getItem().getId(), waiting.getId(), null, null)))
+			.hasMessageContaining("waiting.rule.atHome");
+		assertThat(waitingList.entriesOf(waiting.getId())).isEmpty();
 	}
 
 	// Both orders: the entry is refused, or removed.
@@ -419,17 +419,17 @@ class PostgresMigrationTest {
 		hidden.setCategory(Category.TOOL);
 		hidden.setAvailable(false);
 
-		whileUncommitted(() -> watches.watch(item, waiting.getId()),
+		whileUncommitted(() -> waitingList.join(item, waiting.getId(), null, null),
 				() -> itemService.update(item, ownerOf(loan), hidden));
-		assertThat(watches.itemsWatchedBy(waiting.getId())).isEmpty();
+		assertThat(waitingList.entriesOf(waiting.getId())).isEmpty();
 
 		hidden.setAvailable(true);
 		itemService.update(item, ownerOf(loan), hidden);
 		hidden.setAvailable(false);
 		assertThatThrownBy(() -> whileUncommitted(() -> itemService.update(item, ownerOf(loan), hidden),
-				() -> watches.watch(item, waiting.getId())))
+				() -> waitingList.join(item, waiting.getId(), null, null)))
 			.hasMessageContaining("loan.rule.noSuchItem");
-		assertThat(watches.itemsWatchedBy(waiting.getId())).isEmpty();
+		assertThat(waitingList.entriesOf(waiting.getId())).isEmpty();
 	}
 
 	// Someone else in the owner's groups, who can be emailed.

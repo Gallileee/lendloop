@@ -163,10 +163,9 @@ class ReservationTests extends LoanFriends {
 		Long kims = ask(kim, tent, 10, 20);
 		Long sams = ask(sam, tent, 15, 25);
 		loanService.approve(kims, alex.getId(), null);
-		assertThat(page(alex, "/loans")).contains("You have promised it to Kim for " + days(10, 20) + ".").doesNotContain("Reserve it<");
+		assertThat(page(alex, "/loans")).doesNotContain("Reserve it<").doesNotContain("waiting for your answer");
 		send(alex, "/loans/" + sams + "/approve").andExpect(flash().attributeExists("error"));
-		assertThat(loan(sams).getStatus()).isEqualTo(LoanStatus.REQUESTED);
-		send(alex, "/loans/" + sams + "/decline").andExpect(flash().attributeExists("message"));
+		assertThat(loan(sams).getStatus()).isEqualTo(LoanStatus.TAKEN);
 	}
 
 	@Test
@@ -489,7 +488,7 @@ class ReservationTests extends LoanFriends {
 	@Test
 	void whoeverWaitsIsToldWhenItIsReallyFree() throws Exception {
 		AppUser lee = lee();
-		send(lee, "/loans/watch", "itemId", catan.getId()).andExpect(flash().attributeExists("message"));
+		send(lee, "/loans/waiting", "itemId", catan.getId()).andExpect(flash().attributeExists("message"));
 		Long id = reserve(kim, catan, 6, 9);
 		reserve(kim, catan, 20, 21);
 		setDays(id, 0, 3);
@@ -498,7 +497,7 @@ class ReservationTests extends LoanFriends {
 		noMail();
 		loanService.cancel(id, kim.getId());
 		List<Sent> sent = mails(2);
-		Sent back = sent.stream().filter(mail -> mail.getSubject().contains("is back")).findFirst().orElseThrow();
+		Sent back = sent.stream().filter(mail -> mail.getSubject().contains("your turn")).findFirst().orElseThrow();
 		assertThat(back.getTo()).containsExactly("lee@example.com");
 		assertThat(back.getText()).contains("These days are reserved already: " + days(20, 21));
 	}

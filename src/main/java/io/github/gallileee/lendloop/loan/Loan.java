@@ -12,6 +12,7 @@ import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
 import jakarta.persistence.JoinColumn;
 import jakarta.persistence.ManyToOne;
+import jakarta.persistence.Transient;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.temporal.ChronoUnit;
@@ -111,6 +112,11 @@ public class Loan {
 	@Column(name = "open_request_borrower_id")
 	private Long openRequestBorrowerId;
 
+	// How many other requests this answer closed, for the message to the owner. Only on the loan LoanService
+	// has just returned.
+	@Transient
+	private int othersInLine;
+
 	protected Loan() {
 		// for JPA
 	}
@@ -178,6 +184,13 @@ public class Loan {
 		}
 		this.decidedAt = now;
 		moveTo(LoanStatus.EXPIRED);
+	}
+
+	// Someone else got it, or its days.
+	public void markTaken(Instant now) {
+		requireStatus(LoanStatus.REQUESTED, "loan.rule.alreadyAnswered");
+		this.decidedAt = now;
+		moveTo(LoanStatus.TAKEN);
 	}
 
 	public void decline(Instant now) {
@@ -366,6 +379,14 @@ public class Loan {
 		activeItemId = status == LoanStatus.ACTIVE ? itemId : null;
 		openRequestItemId = status == LoanStatus.REQUESTED ? itemId : null;
 		openRequestBorrowerId = status == LoanStatus.REQUESTED ? borrower.getId() : null;
+	}
+
+	public int getOthersInLine() {
+		return othersInLine;
+	}
+
+	void setOthersInLine(int othersInLine) {
+		this.othersInLine = othersInLine;
 	}
 
 	public Long getId() {

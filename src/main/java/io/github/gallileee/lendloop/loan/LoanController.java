@@ -7,6 +7,7 @@ import io.github.gallileee.lendloop.web.Messages;
 import java.time.LocalDate;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Set;
 import java.util.function.Supplier;
 import java.util.stream.Stream;
 import org.springframework.dao.DataIntegrityViolationException;
@@ -30,16 +31,24 @@ import org.springframework.web.servlet.mvc.support.RedirectAttributes;
 public class LoanController {
 
 	private final LoanService loanService;
-	private final ReturnWatches watches;
+	private final WaitingList waiting;
 	private final Dates dates;
 	private final Messages messages;
 
-	public LoanController(LoanService loanService, ReturnWatches watches, Dates dates, Messages messages) {
+	public LoanController(LoanService loanService, WaitingList waiting, Dates dates, Messages messages) {
 		this.loanService = loanService;
-		this.watches = watches;
+		this.waiting = waiting;
 		this.dates = dates;
 		this.messages = messages;
 	}
+
+	// Sent along with an error about taken days: one press waits for them.
+	public record WaitOffer(Long itemId, Long groupId, LocalDate from, LocalDate until) {
+	}
+
+	// The reasons that pass by themselves.
+	private static final Set<String> WORTH_WAITING = Set.of("loan.rule.someoneHasIt", "loan.rule.reservedNow",
+			"loan.rule.daysOut", "loan.rule.daysTaken", "waiting.rule.othersFirst");
 
 	@GetMapping
 	String overview(@AuthenticationPrincipal AppUserDetails me, Model model) {
@@ -53,6 +62,10 @@ public class LoanController {
 					.toList()));
 		model.addAttribute("dueDates", loanService.dueDateRanges(
 				overview.incomingRequests().stream().map(l -> l.getItem().getId()).distinct().toList()));
+		List<WaitingList.Entry> entries = waiting.entriesOf(me.id());
+		model.addAttribute("waiting", entries);
+		model.addAttribute("waitingUntold", !entries.isEmpty() && !waiting.canTell(me.id()));
+		model.addAttribute("lastDay", dates.today().plusDays(LoanService.MAX_LOAN_DAYS));
 		return "loans/list";
 	}
 
@@ -64,13 +77,24 @@ public class LoanController {
 			@RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate until,
 			RedirectAttributes redirect) {
 		return run(redirect, backTo(groupId), "loan.rule.alreadyAsked", () -> {
-			Loan loan = loanService.request(itemId, me.id(), message, from, until);
-			if (loan.isForDays()) {
-				return messages.text("loan.flash.askedForDays", loan.getItem().getOwner().getDisplayName(),
-						loan.getItem().getName(), dates.local(from, until));
+			try {
+				return asked(loanService.request(itemId, me.id(), message, from, until));
 			}
-			return messages.text("loan.flash.asked", loan.getItem().getOwner().getDisplayName(), loan.getItem().getName());
+			catch (LoanRuleException e) {
+				if (WORTH_WAITING.contains(e.getCodes()[0])) {
+					redirect.addFlashAttribute("waitOffer", new WaitOffer(itemId, groupId, from, until));
+				}
+				throw e;
+			}
 		});
+	}
+
+	private String asked(Loan loan) {
+		String owner = loan.getItem().getOwner().getDisplayName();
+		return loan.isForDays()
+				? messages.text("loan.flash.askedForDays", owner, loan.getItem().getName(),
+						dates.local(loan.getStartDate(), loan.getDueDate()))
+				: messages.text("loan.flash.asked", owner, loan.getItem().getName());
 	}
 
 	@PostMapping("/{id}/approve")
@@ -80,8 +104,8 @@ public class LoanController {
 		return run(redirect, "redirect:/loans", "loan.rule.alreadyLent", () -> {
 			Loan loan = loanService.approve(id, me.id(), dueDate);
 			return loan.getStatus() == LoanStatus.RESERVED
-					? messages.text("loan.flash.reserved", loan.getItem().getName(), loan.getBorrowerDisplayName(),
-							dates.local(loan.getStartDate(), loan.getDueDate()))
+					? withOthers(loan, messages.text("loan.flash.reserved", loan.getItem().getName(),
+							loan.getBorrowerDisplayName(), dates.local(loan.getStartDate(), loan.getDueDate())))
 					: lent(loan);
 		});
 	}
@@ -166,8 +190,8 @@ public class LoanController {
 			RedirectAttributes redirect) {
 		return run(redirect, "redirect:/loans", null, () -> {
 			Loan loan = loanService.acceptExtension(id, me.id(), dueDate);
-			return messages.text("loan.flash.extensionAccepted", loan.getBorrower().getDisplayName(),
-					loan.getItem().getName(), dates.local(loan.getDueDate()));
+			return withOthers(loan, messages.text("loan.flash.extensionAccepted", loan.getBorrower().getDisplayName(),
+					loan.getItem().getName(), dates.local(loan.getDueDate())));
 		});
 	}
 
@@ -182,21 +206,46 @@ public class LoanController {
 		});
 	}
 
-	// "Tell me when it's back", from a group's page.
-	@PostMapping("/watch")
-	String watch(@AuthenticationPrincipal AppUserDetails me, @RequestParam Long itemId,
-			@RequestParam(required = false) Long groupId, RedirectAttributes redirect) {
-		return run(redirect, backTo(groupId), "loan.rule.noSuchItem",
-				() -> messages.text("watch.flash.added", watches.watch(itemId, me.id()).getName()));
+	// Without days: for as soon as it is free.
+	@PostMapping("/waiting")
+	String startWaiting(@AuthenticationPrincipal AppUserDetails me, @RequestParam Long itemId,
+			@RequestParam(required = false) Long groupId,
+			@RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from,
+			@RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate until,
+			RedirectAttributes redirect) {
+		return run(redirect, backTo(groupId), "loan.rule.noSuchItem", () -> {
+			String item = waiting.join(itemId, me.id(), from, until).getName();
+			return from == null ? messages.text("waiting.flash.added", item)
+					: messages.text("waiting.flash.addedDays", item, dates.local(from, until));
+		});
 	}
 
-	@PostMapping("/watch/stop")
-	String stopWatching(@AuthenticationPrincipal AppUserDetails me, @RequestParam Long itemId,
+	// From a group's page, where the thing is known rather than the entry.
+	@PostMapping("/waiting/stop")
+	String stopWaitingFor(@AuthenticationPrincipal AppUserDetails me, @RequestParam Long itemId,
 			@RequestParam(required = false) Long groupId, RedirectAttributes redirect) {
 		return run(redirect, backTo(groupId), null, () -> {
-			watches.stop(itemId, me.id());
-			return messages.text("watch.flash.stopped");
+			waiting.leaveForNow(itemId, me.id());
+			return messages.text("waiting.flash.stopped");
 		});
+	}
+
+	@PostMapping("/waiting/{id}/stop")
+	String stopWaiting(@AuthenticationPrincipal AppUserDetails me, @PathVariable Long id, RedirectAttributes redirect) {
+		return run(redirect, "redirect:/loans", null, () -> {
+			waiting.leave(id, me.id());
+			return messages.text("waiting.flash.stopped");
+		});
+	}
+
+	// For what they waited for, or for the other days that were offered.
+	@PostMapping("/waiting/{id}/ask")
+	String askInstead(@AuthenticationPrincipal AppUserDetails me, @PathVariable Long id,
+			@RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from,
+			@RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate until,
+			RedirectAttributes redirect) {
+		return run(redirect, "redirect:/loans", "loan.rule.alreadyAsked",
+				() -> asked(loanService.requestInstead(id, me.id(), from, until)));
 	}
 
 	private static String backTo(Long groupId) {
@@ -204,8 +253,14 @@ public class LoanController {
 	}
 
 	private String lent(Loan loan) {
-		return messages.text("loan.flash.lent", loan.getItem().getName(), loan.getBorrowerDisplayName(),
-				dates.local(loan.getDueDate()));
+		return withOthers(loan, messages.text("loan.flash.lent", loan.getItem().getName(),
+				loan.getBorrowerDisplayName(), dates.local(loan.getDueDate())));
+	}
+
+	// The owner needn't decline the requests that can't be met any more, and reads that here.
+	private String withOthers(Loan loan, String message) {
+		return loan.getOthersInLine() == 0 ? message
+				: message + " " + messages.text("loan.flash.othersInLine", loan.getOthersInLine());
 	}
 
 	// Runs one action and turns its outcome into a flash message. A unique-constraint violation

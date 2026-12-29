@@ -5,6 +5,7 @@ import io.github.gallileee.lendloop.group.GroupMemberRepository;
 import io.github.gallileee.lendloop.loan.DeletedAccountRequests;
 import io.github.gallileee.lendloop.loan.LoanRepository;
 import io.github.gallileee.lendloop.loan.LoanService;
+import io.github.gallileee.lendloop.loan.WaitingList;
 import io.github.gallileee.lendloop.user.AppUser;
 import io.github.gallileee.lendloop.user.AppUserRepository;
 import java.util.List;
@@ -37,11 +38,12 @@ public class AccountDeletionService {
 	private final LoanRepository loans;
 	private final LoanService loanService;
 	private final DeletedAccountRequests openRequests;
+	private final WaitingList waiting;
 	private final PasswordEncoder passwordEncoder;
 	private final LoginThrottle loginThrottle;
 
 	public AccountDeletionService(AppUserRepository users, GroupMemberRepository members, AppGroupRepository groups,
-			LoanRepository loans, LoanService loanService, DeletedAccountRequests openRequests, PasswordEncoder passwordEncoder,
+			LoanRepository loans, LoanService loanService, DeletedAccountRequests openRequests, WaitingList waiting, PasswordEncoder passwordEncoder,
 			LoginThrottle loginThrottle) {
 		this.users = users;
 		this.members = members;
@@ -49,6 +51,7 @@ public class AccountDeletionService {
 		this.loans = loans;
 		this.loanService = loanService;
 		this.openRequests = openRequests;
+		this.waiting = waiting;
 		this.passwordEncoder = passwordEncoder;
 		this.loginThrottle = loginThrottle;
 	}
@@ -98,6 +101,7 @@ public class AccountDeletionService {
 			groups.deleteById(groupId);
 		}
 		openRequests.accountIsBeingDeleted(userId);
+		waiting.accountIsBeingDeleted(userId);
 		loanService.forgetBorrower(userId);
 		users.deleteAccount(userId);
 		log.info("User {} deleted their account", userId);

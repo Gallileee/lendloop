@@ -3,13 +3,12 @@ package io.github.gallileee.lendloop.group;
 import io.github.gallileee.lendloop.item.Category;
 import io.github.gallileee.lendloop.item.Item;
 import io.github.gallileee.lendloop.loan.LoanService;
-import io.github.gallileee.lendloop.loan.ReturnWatches;
+import io.github.gallileee.lendloop.loan.WaitingList;
 import io.github.gallileee.lendloop.security.AppUserDetails;
 import io.github.gallileee.lendloop.web.Dates;
 import io.github.gallileee.lendloop.web.Messages;
 import io.github.gallileee.lendloop.wanted.WantedItems;
 import jakarta.validation.Valid;
-import java.util.Set;
 import java.util.stream.Collectors;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.stereotype.Controller;
@@ -30,16 +29,16 @@ public class GroupController {
 
 	private final GroupService groupService;
 	private final LoanService loanService;
-	private final ReturnWatches watches;
+	private final WaitingList waiting;
 	private final WantedItems wantedItems;
 	private final Messages messages;
 	private final Dates dates;
 
-	public GroupController(GroupService groupService, LoanService loanService, ReturnWatches watches,
+	public GroupController(GroupService groupService, LoanService loanService, WaitingList waiting,
 			WantedItems wantedItems, Messages messages, Dates dates) {
 		this.groupService = groupService;
 		this.loanService = loanService;
-		this.watches = watches;
+		this.waiting = waiting;
 		this.wantedItems = wantedItems;
 		this.messages = messages;
 		this.dates = dates;
@@ -81,9 +80,9 @@ public class GroupController {
 		model.addAttribute("days", page.items().stream()
 			.collect(Collectors.toMap(Item::getId, item -> loanService.requestRange(state, item.getId()))));
 		model.addAttribute("today", dates.today());
-		Set<Long> watched = watches.itemsWatchedBy(me.id());
-		model.addAttribute("watched", watched);
-		model.addAttribute("watchEmailsOff", !watched.isEmpty() && !watches.canTell(me.id()));
+		WaitingList.GroupState line = waiting.stateFor(state, page.items().stream().map(Item::getId).toList(), me.id());
+		model.addAttribute("line", line);
+		model.addAttribute("waitingUntold", !line.mine().isEmpty() && !waiting.canTell(me.id()));
 		if (page.me().isOwner()) {
 			// Absolute, so it can be pasted into a chat. Behind a reverse proxy this needs
 			// server.forward-headers-strategy so the public host and https are used.

@@ -1,6 +1,7 @@
 package io.github.gallileee.lendloop.web;
 
 import io.github.gallileee.lendloop.loan.LoanService;
+import io.github.gallileee.lendloop.loan.WaitingList;
 import io.github.gallileee.lendloop.security.AppUserDetails;
 import io.github.gallileee.lendloop.security.UnconfirmedAccountCleanup;
 import io.github.gallileee.lendloop.user.AppUserRepository;
@@ -23,11 +24,14 @@ public class NavigationAdvice {
 	private final LoanService loanService;
 	private final AppUserRepository users;
 	private final UnconfirmedAccountCleanup cleanup;
+	private final WaitingList waiting;
 
-	public NavigationAdvice(LoanService loanService, AppUserRepository users, UnconfirmedAccountCleanup cleanup) {
+	public NavigationAdvice(LoanService loanService, AppUserRepository users, UnconfirmedAccountCleanup cleanup,
+			WaitingList waiting) {
 		this.loanService = loanService;
 		this.users = users;
 		this.cleanup = cleanup;
+		this.waiting = waiting;
 	}
 
 	@ModelAttribute("section")
@@ -48,13 +52,13 @@ public class NavigationAdvice {
 		return "";
 	}
 
-	// One count query per page view (isPage).
+	// Requests to answer, and things it is their turn to ask for. Two count queries per page view (isPage).
 	@ModelAttribute("openRequests")
 	long openRequests(@AuthenticationPrincipal AppUserDetails me, HttpServletRequest request) {
 		if (me == null || !isPage(request)) {
 			return 0;
 		}
-		return loanService.openRequestsFor(me.id());
+		return loanService.openRequestsFor(me.id()) + waiting.turnsOf(me.id());
 	}
 
 	// Read from the database, not the session: the link may have been opened in another browser.

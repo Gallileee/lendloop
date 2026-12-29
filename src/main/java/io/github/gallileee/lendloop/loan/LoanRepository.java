@@ -41,6 +41,24 @@ public interface LoanRepository extends JpaRepository<Loan, Long> {
 			and l.status = 'REQUESTED' and l.startDate is not null and l.dueDate < :day""")
 	List<Long> findPastRequest(Long itemId, Long borrowerId, LocalDate day);
 
+	// Everyone's open requests for one thing. Only their ids, for a caller that locks each before it changes it.
+	@Query("select l.id from Loan l where l.item.id = :itemId and l.status = 'REQUESTED' order by l.id")
+	List<Long> findRequestIds(Long itemId);
+
+	// The recent ones.
+	@Query("select l from Loan l where l.item.id = :itemId and l.status = 'REQUESTED' and l.requestedAt > :since")
+	List<Loan> findRequestsSince(Long itemId, Instant since);
+
+	// Who still waits for an answer about it.
+	@Query("""
+			select distinct l.borrower.id from Loan l where l.item.id = :itemId and l.status = 'REQUESTED'
+			and (l.startDate is null or l.dueDate >= :today)""")
+	List<Long> findRequesterIds(Long itemId, LocalDate today);
+
+	// Things this person has asked for or reserved.
+	@Query("select l.item.id from Loan l where l.borrower.id = :borrowerId and l.status in ('REQUESTED', 'RESERVED')")
+	List<Long> findItemIdsOpenFor(Long borrowerId);
+
 	// Reservations that begin by the given day and that nobody was reminded of (Loan.pickupReminderDueOn).
 	@Query("""
 			select l from Loan l join fetch l.item i join fetch i.owner join fetch l.borrower

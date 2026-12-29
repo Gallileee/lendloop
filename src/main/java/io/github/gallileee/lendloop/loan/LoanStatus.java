@@ -16,7 +16,9 @@ public enum LoanStatus {
 	// removed, or the group was deleted), so the borrower can't see the item any more.
 	LAPSED,
 	// The days it was asked or reserved for have passed.
-	EXPIRED;
+	EXPIRED,
+	// The owner gave it, or those days, to someone else. The borrower waits in line instead (WaitingList).
+	TAKEN;
 
 	public boolean isOpen() {
 		return this == REQUESTED || this == RESERVED || this == ACTIVE;

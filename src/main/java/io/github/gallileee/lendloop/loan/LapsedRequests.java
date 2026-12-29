@@ -31,22 +31,23 @@ import org.springframework.transaction.annotation.Transactional;
 // the transaction commits (RequestEmails); the owner only if they were emailed about the request.
 // Each person gets one email per action, listing all their closed requests.
 //
-// "Tell me when it's back" between them ends the same way (ReturnWatches), without an email.
+// Waiting for each other's things ends the same way (WaitingList), without an email. Whoever waited behind them
+// moves up.
 @Component
 class LapsedRequests implements MembershipEndListener {
 
 	private final LoanRepository loans;
 	private final GroupMemberRepository members;
-	private final ReturnWatches watches;
+	private final WaitingList waiting;
 	private final Clock clock;
 
 	private final ApplicationEventPublisher events;
 
-	LapsedRequests(LoanRepository loans, GroupMemberRepository members, ReturnWatches watches, Clock clock,
+	LapsedRequests(LoanRepository loans, GroupMemberRepository members, WaitingList waiting, Clock clock,
 			ApplicationEventPublisher events) {
 		this.loans = loans;
 		this.members = members;
-		this.watches = watches;
+		this.waiting = waiting;
 		this.clock = clock;
 		this.events = events;
 	}
@@ -58,13 +59,12 @@ class LapsedRequests implements MembershipEndListener {
 		if (userIds.isEmpty()) {
 			return 0;
 		}
-		watches.membershipsEnded(userIds);
+		Set<Long> freed = new LinkedHashSet<>(waiting.membershipsEnded(userIds));
 		Instant now = clock.instant();
 		// Several requests between the same two people need one check, not one each.
 		Map<List<Long>, Boolean> together = new HashMap<>();
 		int closed = 0;
 		List<RequestEvent> lapses = new ArrayList<>();
-		Set<Long> freed = new LinkedHashSet<>();
 		for (Long loanId : loans.findOpenRequestIdsInvolving(userIds)) {
 			// Locked before it is read: its owner may be handing the thing over at this moment, and a
 			// thing that has changed hands still has to come back.
@@ -77,9 +77,7 @@ class LapsedRequests implements MembershipEndListener {
 			boolean shared = together.computeIfAbsent(List.of(borrowerId, ownerId),
 					pair -> members.shareAGroup(borrowerId, ownerId));
 			if (!shared) {
-				if (loan.getStatus() == LoanStatus.RESERVED) {
-					freed.add(loan.getItem().getId());
-				}
+				freed.add(loan.getItem().getId());
 				loan.lapse(now);
 				closed++;
 				if (!ownerId.equals(actorId)) {
@@ -91,7 +89,7 @@ class LapsedRequests implements MembershipEndListener {
 			}
 		}
 		loans.flush();
-		freed.forEach(watches::itemReturned);
+		waiting.review(freed);
 		// One event for the whole action, so each person gets one email for all their requests.
 		if (!lapses.isEmpty()) {
 			events.publishEvent(new RequestsLapsed(lapses));

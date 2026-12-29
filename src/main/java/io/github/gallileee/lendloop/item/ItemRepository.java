@@ -7,7 +7,6 @@ import java.util.Optional;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.JpaSpecificationExecutor;
 import org.springframework.data.jpa.repository.Lock;
-import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 
 public interface ItemRepository extends JpaRepository<Item, Long>, JpaSpecificationExecutor<Item> {
@@ -27,13 +26,6 @@ public interface ItemRepository extends JpaRepository<Item, Long>, JpaSpecificat
 	@Lock(LockModeType.PESSIMISTIC_WRITE)
 	@Query("select i from Item i where i.id = :id")
 	Optional<Item> findAndLock(Long id);
-
-	// "Tell me when it's back" entries for an item that isn't lent any more. The flush writes the
-	// item first, which takes its lock: ReturnWatches.watch then sees the change, or its new entry
-	// is seen here.
-	@Modifying(flushAutomatically = true)
-	@Query("delete from ReturnWatch w where w.item.id = :itemId")
-	void deleteReturnWatches(Long itemId);
 
 	@Query("select count(l) > 0 from Loan l where l.item.id = :itemId and l.status = 'ACTIVE'")
 	boolean isLentOut(Long itemId);

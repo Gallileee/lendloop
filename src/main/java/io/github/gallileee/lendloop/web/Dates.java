@@ -81,6 +81,12 @@ public class Dates {
 		return czech() ? TIME_CS.format(time) : TIME.format(time);
 	}
 
+	// The same in a given language, for emails.
+	public String format(Instant instant, Locale locale) {
+		LocalDateTime time = LocalDateTime.ofInstant(instant, ZoneId.systemDefault());
+		return LanguageResolver.CZECH.equals(locale) ? TIME_CS.format(time) : TIME.format(time);
+	}
+
 	private static boolean czech() {
 		LocaleContext context = LocaleContextHolder.getLocaleContext();
 		return context != null && LanguageResolver.CZECH.equals(context.getLocale());
