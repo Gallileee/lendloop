@@ -44,8 +44,8 @@ import org.springframework.transaction.annotation.Transactional;
 // Whatever takes an item for some days first locks the item's row and then asks whatTakes, so two
 // reservations for the same days can't both pass. Locks are always taken in this order: a user, a loan,
 // its item. Whoever takes one locks all the item's open loans first, by id, because the requests that can't be
-// met any more are closed with it (WaitingList.thingTaken). A request locks the item too, so it can't slip in
-// behind that and stay open for nothing.
+// met any more are closed with it (WaitingList.thingTaken). Requests for an owner's things and whatever takes
+// them follow each other by the owner's row, so no request slips in between and stays open for nothing.
 //
 // Everything that changes an existing loan locks its row first. A save
 // writes every column, so otherwise an accept that overlaps a return would make the loan active
@@ -164,6 +164,9 @@ public class LoanService {
 		if (forDays) {
 			validDays(from, until, dates.today());
 		}
+		if (users.findAndLock(ownerId).isEmpty()) {
+			throw new LoanRuleException("loan.rule.noSuchItem");
+		}
 		expirePast(loans.findPastRequest(itemId, borrowerId, dates.today()));
 		items.findAndLock(itemId);
 		if (forDays) {
@@ -213,9 +216,8 @@ public class LoanService {
 	// day on, a loan right away.
 	@Transactional
 	public Loan approve(Long loanId, Long ownerId, LocalDate dueDate) {
-		waitForBorrower(loanId, ownerId);
-		loans.findItemId(loanId, ownerId).ifPresent(items::lockOpenLoans);
-		lock(loanId, ownerId);
+		lockPeople(loanId, ownerId);
+		lockWithOthers(loanId, ownerId);
 		Loan loan = asOwner(loanId, ownerId);
 		if (loan.getStatus() != LoanStatus.REQUESTED) {
 			throw new LoanRuleException("loan.rule.alreadyAnswered");
@@ -247,11 +249,8 @@ public class LoanService {
 	// nobody else has it or gets it before.
 	@Transactional
 	public Loan handOver(Long loanId, Long ownerId) {
-		waitForBorrower(loanId, ownerId);
-		// Another loan may end here, so all the open ones of the item are locked, in the order in which
-		// deleting the item does it.
-		loans.findItemId(loanId, ownerId).ifPresent(items::lockOpenLoans);
-		lock(loanId, ownerId);
+		lockPeople(loanId, ownerId);
+		lockWithOthers(loanId, ownerId);
 		Loan loan = asOwner(loanId, ownerId);
 		if (loan.getStatus() == LoanStatus.RESERVED) {
 			if (loan.getDueDate().isBefore(dates.today())) {
@@ -273,14 +272,14 @@ public class LoanService {
 		return loan;
 	}
 
-	// If the borrower is deleting their account right now, this waits until that is done. The other way
-	// round, the deletion waits for this and then finds a loan that isn't back yet.
-	private void waitForBorrower(Long loanId, Long ownerId) {
-		loans.findBorrowerId(loanId, ownerId).ifPresent(borrowerId -> {
-			if (users.findAndLock(borrowerId).isEmpty()) {
+	// Both people, by id. If the borrower is deleting their account right now, this waits until that is done.
+	// The other way round, the deletion waits for this and then finds a loan that isn't back yet.
+	private void lockPeople(Long loanId, Long ownerId) {
+		loans.findBorrowerId(loanId, ownerId).ifPresent(borrowerId -> Stream.of(borrowerId, ownerId).sorted().forEach(id -> {
+			if (users.findAndLock(id).isEmpty()) {
 				throw new LoanRuleException("loan.rule.gone");
 			}
-		});
+		}));
 	}
 
 	// The owner can't lend it after all.
@@ -330,6 +329,7 @@ public class LoanService {
 			throw new LoanRuleException("loan.rule.nameTooLong", MAX_NAME_LENGTH);
 		}
 		requireValidDueDate(dueDate);
+		users.findAndLock(ownerId);
 		items.lockOpenLoans(itemId);
 		items.findAndLock(itemId);
 		requireFreeFromNow(itemId, dueDate, null);
@@ -385,7 +385,8 @@ public class LoanService {
 	// proposal back and made another one since.
 	@Transactional
 	public Loan acceptExtension(Long loanId, Long ownerId, LocalDate shownDueDate) {
-		loans.findItemId(loanId, ownerId).ifPresent(items::lockOpenLoans);
+		lockPeople(loanId, ownerId);
+		lockWithOthers(loanId, ownerId);
 		Loan loan = answeredExtension(loanId, ownerId, shownDueDate);
 		// Nobody answered in time. Accepting now would only make the loan overdue from another day.
 		if (loan.isExtensionOpen() && loan.getExtensionDueDate().isBefore(dates.today())) {
@@ -689,6 +690,17 @@ public class LoanService {
 		if (dueDate == null || dueDate.isBefore(today) || dueDate.isAfter(today.plusDays(MAX_LOAN_DAYS))) {
 			throw new LoanRuleException("loan.rule.dueDate");
 		}
+	}
+
+	// The same with all the open loans of its item, for whatever may close others: in the order in which
+	// deleting the item locks them.
+	private void lockWithOthers(Long loanId, Long ownerId) {
+		loans.findItemId(loanId, ownerId).ifPresent(itemId -> {
+			items.lockOpenLoans(itemId);
+			if (loans.findAndLock(loanId).isEmpty()) {
+				throw new LoanRuleException("loan.rule.gone");
+			}
+		});
 	}
 
 	// The loan's row, before anything of it is read. If it was theirs a moment ago and is gone now, the other

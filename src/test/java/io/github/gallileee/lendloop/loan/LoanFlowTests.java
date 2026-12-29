@@ -212,14 +212,14 @@ class LoanFlowTests extends WebTest {
 
 		approve(alex, samsRequest, dates.today().plusDays(7));
 		approve(alex, kimsRequest, dates.today().plusDays(7))
-			.andExpect(flash().attribute("error", "It's already lent out. Mark it as returned first."));
-		assertThat(reload(kimsRequest).getStatus()).isEqualTo(LoanStatus.REQUESTED);
+			.andExpect(flash().attribute("error", "This request was already answered or withdrawn."));
+		assertThat(reload(kimsRequest).getStatus()).isEqualTo(LoanStatus.TAKEN);
 
 		// While it's out, nobody else can ask for it.
 		Item drill = items.save(new Item(alex, "Drill", null, Category.TOOL, true));
 		ask(kim, drill).andExpect(flash().attribute("message", containsString("Asked Alex")));
 		mvc.perform(get("/groups/{id}", flat.getId()).with(as(kim)))
-			.andExpect(content().string(containsString("On loan")));
+			.andExpect(content().string(containsString("/loans/waiting/stop")));
 	}
 
 	@Test

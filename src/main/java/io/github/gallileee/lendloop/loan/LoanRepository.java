@@ -55,6 +55,12 @@ public interface LoanRepository extends JpaRepository<Loan, Long> {
 			and (l.startDate is null or l.dueDate >= :today)""")
 	List<Long> findRequesterIds(Long itemId, LocalDate today);
 
+	// The rows of everything this person has asked for or reserved, in the usual order.
+	@Query(value = """
+			select id from loan where borrower_id = :borrowerId and status in ('REQUESTED', 'RESERVED')
+			order by id for update""", nativeQuery = true)
+	List<Long> lockOpenOf(Long borrowerId);
+
 	// Things this person has asked for or reserved.
 	@Query("select l.item.id from Loan l where l.borrower.id = :borrowerId and l.status in ('REQUESTED', 'RESERVED')")
 	List<Long> findItemIdsOpenFor(Long borrowerId);

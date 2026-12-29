@@ -42,6 +42,7 @@ class LoanTest {
 			case DECLINED -> loan.decline(NOW);
 			case CANCELLED -> loan.cancel(NOW);
 			case LAPSED -> loan.lapse(NOW);
+			case TAKEN -> loan.markTaken(NOW);
 		}
 		return loan;
 	}

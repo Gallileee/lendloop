@@ -178,7 +178,7 @@ class ReservationPostgresTest {
 		loanService.request(tent.getId(), people.get(1), null, today.plusDays(2), today.plusDays(4));
 		loanService.approve(first.getId(), owner, null);
 		assertThat(loanService.overview(owner).promised()).hasSize(1);
-		assertThat(loanService.clashes(loanService.overview(owner).incomingRequests())).hasSize(1);
+		assertThat(loanService.overview(owner).incomingRequests()).isEmpty();
 		assertThat(loanService.dueDateRanges(List.of(tent.getId())).get(tent.getId()).max()).isEqualTo(today);
 		assertThat(loanService.stateFor(List.of(tent), people.get(1)).reservations(tent.getId())).hasSize(1);
 		assertThat(loans.findPast(today.plusDays(3))).contains(first.getId());

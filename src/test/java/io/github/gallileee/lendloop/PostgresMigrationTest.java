@@ -2,6 +2,7 @@ package io.github.gallileee.lendloop;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.awaitility.Awaitility.await;
 
 import io.github.gallileee.lendloop.calendar.CalendarService;
 import io.github.gallileee.lendloop.group.AppGroup;
@@ -208,7 +209,8 @@ class PostgresMigrationTest {
 		Loan otherRequest = loanService.request(ladder.getId(), other.getId(), null);
 		loanService.approve(loan.getId(), owner.getId(), LocalDate.now().plusDays(7));
 		assertThat(loanService.overview(owner.getId()).lentOut()).extracting(Loan::getId).containsExactly(loan.getId());
-		assertThat(loanService.overview(owner.getId()).incomingRequests()).hasSize(1);
+		assertThat(loanService.overview(owner.getId()).incomingRequests()).isEmpty();
+		assertThat(waitingList.entriesOf(other.getId())).hasSize(1);
 
 		// The reminder job's query and its update of the V4 column.
 		LocalDate due = loans.findById(loan.getId()).orElseThrow().getDueDate();
@@ -217,10 +219,10 @@ class PostgresMigrationTest {
 		loans.recordReminder(loan.getId(), due.minusDays(1));
 		assertThat(loans.findById(loan.getId()).orElseThrow().getLastReminderOn()).isEqualTo(due.minusDays(1));
 
-		// Approving the second request directly in the entity, bypassing the service's check,
-		// must still be refused by the unique constraint.
-		Loan sneaky = loans.findById(otherRequest.getId()).orElseThrow();
-		sneaky.approve(LocalDate.now().plusDays(7), Instant.now());
+		// The second request can't be met any more. A second loan made directly, bypassing the service's
+		// check, must still be refused by the unique constraint.
+		assertThat(loans.findById(otherRequest.getId()).orElseThrow().getStatus()).isEqualTo(LoanStatus.TAKEN);
+		Loan sneaky = Loan.toOutsider(ladder, "Neighbour", LocalDate.now().plusDays(7), Instant.now());
 		assertThatThrownBy(() -> loans.saveAndFlush(sneaky)).isInstanceOf(DataIntegrityViolationException.class);
 
 		loanService.markReturned(loan.getId(), owner.getId());
@@ -396,16 +398,17 @@ class PostgresMigrationTest {
 			.hasMessageContaining("loan.rule.extensionAnswered");
 	}
 
-	// Otherwise the entry would be added after everyone was told, and wait for nothing.
+	// They still see the thing lent out. The review after the return waits for them, or the entry would be
+	// added after everyone was told, and wait for nothing.
 	@Test
-	void nobodyStartsWaitingBehindAReturnOnPostgres() {
+	void nobodyStartsWaitingBehindAReturnOnPostgres() throws Exception {
 		Loan loan = activeLoan("return-watch");
 		AppUser waiting = watcher(loan, "return-watch-waiting");
 
-		assertThatThrownBy(() -> whileUncommitted(() -> loanService.markReturned(loan.getId(), ownerOf(loan)),
-				() -> waitingList.join(loan.getItem().getId(), waiting.getId(), null, null)))
-			.hasMessageContaining("waiting.rule.atHome");
-		assertThat(waitingList.entriesOf(waiting.getId())).isEmpty();
+		whileUncommitted(() -> loanService.markReturned(loan.getId(), ownerOf(loan)),
+				() -> waitingList.join(loan.getItem().getId(), waiting.getId(), null, null));
+		await().untilAsserted(() -> assertThat(waitingList.entriesOf(waiting.getId())).singleElement()
+			.satisfies(e -> assertThat(e.isTurn()).isTrue()));
 	}
 
 	// Both orders: the entry is refused, or removed.

@@ -96,6 +96,9 @@ public class AccountDeletionService {
 		if (blockers(userId).any()) {
 			return Result.BLOCKED;
 		}
+		// Before the account's own row goes: an owner may be giving a thing to someone else right now and putting
+		// this person's request on the waiting list, which needs that row.
+		loans.lockOpenOf(userId);
 		for (Long groupId : members.findGroupIdsWhereAlone(userId)) {
 			members.deleteByGroupId(groupId);
 			groups.deleteById(groupId);

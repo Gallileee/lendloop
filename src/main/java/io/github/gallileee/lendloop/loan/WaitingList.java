@@ -363,9 +363,8 @@ public class WaitingList implements ItemGoneListener {
 	// The owner just gave the item to someone, now or for certain days: every open request that can't be met
 	// any more closes and goes in the line, and turns for those days end. Returns how many requests.
 	//
-	// MANDATORY: in the transaction that did it, after the flush, with the item's open loans and then the item
-	// locked. A request that slipped in between is locked here, after the item: if that ever meets someone
-	// waiting for the item with that request locked, the database stops one of them.
+	// MANDATORY: in the transaction that did it, after the flush, with the owner, the item's open loans and the
+	// item locked.
 	@Transactional(propagation = Propagation.MANDATORY)
 	int thingTaken(Loan taker) {
 		Item item = taker.getItem();
