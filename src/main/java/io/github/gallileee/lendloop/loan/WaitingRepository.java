@@ -105,7 +105,7 @@ public interface WaitingRepository extends JpaRepository<Waiting, Long> {
 
 	@Modifying
 	@Query("update Waiting w set w.toldAt = :now, w.untoldSince = null where w.id = :id and w.toldAt is null and w.turnUntil is not null")
-	void recordTold(Long id, Instant now);
+	int recordTold(Long id, Instant now);
 
 	@Modifying
 	@Query("""

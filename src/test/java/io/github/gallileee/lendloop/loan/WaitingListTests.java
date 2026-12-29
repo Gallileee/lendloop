@@ -632,6 +632,26 @@ class WaitingListTests extends LoanFriends {
 		noMail();
 	}
 
+	@Test
+	void aTurnThatEndsWhileItsEmailIsBeingSentIsTakenBackAfterwards() throws Exception {
+		join(lee);
+		var sending = new java.util.concurrent.CountDownLatch(1);
+		var lent = new java.util.concurrent.CountDownLatch(1);
+		org.mockito.Mockito.doAnswer(invocation -> {
+			sending.countDown();
+			lent.await(10, java.util.concurrent.TimeUnit.SECONDS);
+			return null;
+		}).doNothing().when(mailSender).send(any(MimeMessage.class));
+		giveBack();
+		assertThat(sending.await(10, java.util.concurrent.TimeUnit.SECONDS)).isTrue();
+		loanService.lendToOutsider(catan.getId(), alex.getId(), "Grandma", in(3));
+		lent.countDown();
+		assertThat(mails(2)).extracting(Sent::getSubject)
+			.containsExactly("“Catan” is free and it's your turn", "“Catan” went to someone else after all");
+		noMail();
+		assertThat(entries()).as("Lee keeps the place").isOne();
+	}
+
 	// Left behind by a leave that overlapped something else, or by an older version.
 	@Test
 	void aLeftoverOfSomeoneOutsideTheGroupIsHarmlessAndCleanedUp() throws Exception {

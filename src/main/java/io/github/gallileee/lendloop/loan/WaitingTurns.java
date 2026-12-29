@@ -90,7 +90,9 @@ class WaitingTurns {
 						continue;
 					}
 					if (announce(waitingId)) {
-						list.told(waitingId);
+						if (!list.told(waitingId)) {
+							tellTurnOver(waitingId);
+						}
 					}
 					else {
 						// The next in line, who may have the turn now, is told in the next round.
@@ -133,11 +135,14 @@ class WaitingTurns {
 			WaitingList.Outlook outlook = list.entryInsteadOf(request).flatMap(list::outlook).orElse(null);
 			send("that someone else got what they asked for", () -> mailer.sendTaken(request, outlook));
 		}
-		for (Long waitingId : event.waitingIds()) {
-			list.outlook(waitingId)
-				.filter(o -> o.waiting().canBeTold() && o.waiting().getTurnUntil() == null)
-				.ifPresent(o -> send("that their turn ended", () -> mailer.sendTurnOver(o)));
-		}
+		event.waitingIds().forEach(this::tellTurnOver);
+	}
+
+	// Unless they have left the line or have another turn since.
+	private void tellTurnOver(Long waitingId) {
+		list.outlook(waitingId)
+			.filter(o -> o.waiting().canBeTold() && o.waiting().getTurnUntil() == null)
+			.ifPresent(o -> send("that their turn ended", () -> mailer.sendTurnOver(o)));
 	}
 
 	@Async("applicationTaskExecutor")

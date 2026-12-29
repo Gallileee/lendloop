@@ -1,6 +1,7 @@
 package io.github.gallileee.lendloop;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import io.github.gallileee.lendloop.group.AppGroup;
 import io.github.gallileee.lendloop.group.GroupForm;
@@ -33,6 +34,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicInteger;
 import javax.sql.DataSource;
 import org.flywaydb.core.Flyway;
@@ -46,6 +48,8 @@ import org.springframework.context.ApplicationContext;
 import org.springframework.context.annotation.Import;
 import org.springframework.dao.PessimisticLockingFailureException;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 import org.testcontainers.junit.jupiter.Testcontainers;
 
 // The waiting list (V28) on real PostgreSQL: the migration of existing entries, and people at the same moment.
@@ -82,6 +86,9 @@ class WaitingListPostgresTest {
 
 	@Autowired
 	ItemService itemService;
+
+	@Autowired
+	PlatformTransactionManager transactions;
 
 	@Autowired
 	WaitingList list;
@@ -196,6 +203,29 @@ class WaitingListPostgresTest {
 			threads.shutdownNow();
 		}
 		assertThat(users.existsById(people.get(1))).isFalse();
+	}
+
+	// It passed the first check before the owner's change was committed.
+	@Test
+	void noRequestStaysOpenForAThingThatIsTakenOffTheShelfMeanwhile() throws Exception {
+		ExecutorService threads = Executors.newSingleThreadExecutor();
+		try {
+			Future<?> request = new TransactionTemplate(transactions).execute(status -> {
+				ItemForm hidden = new ItemForm();
+				hidden.setName("Tent");
+				hidden.setCategory(Category.OUTDOOR);
+				hidden.setAvailable(false);
+				itemService.update(tent.getId(), owner, hidden);
+				Future<?> waiting = threads.submit(() -> loanService.request(tent.getId(), people.get(0), null));
+				assertThatThrownBy(() -> waiting.get(1, TimeUnit.SECONDS)).isInstanceOf(TimeoutException.class);
+				return waiting;
+			});
+			assertThatThrownBy(() -> request.get(20, TimeUnit.SECONDS)).hasRootCauseMessage("loan.rule.notLending");
+		}
+		finally {
+			threads.shutdownNow();
+		}
+		assertThat(jdbc.queryForObject("select count(*) from loan where item_id = ?", Long.class, tent.getId())).isZero();
 	}
 
 	private interface Doing {

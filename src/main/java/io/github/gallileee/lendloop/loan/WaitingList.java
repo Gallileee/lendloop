@@ -404,7 +404,8 @@ public class WaitingList implements ItemGoneListener {
 		if (!lostTurns.isEmpty()) {
 			waiting.takeTurns(lostTurns.stream().map(Waiting::getId).toList());
 		}
-		// Whoever wasn't told yet that it was their turn needn't hear that it is over.
+		// Whoever wasn't told yet that it was their turn needn't hear that it is over. If that email
+		// is being sent right now, WaitingTurns finds out after it.
 		List<Long> toTell = lostTurns.stream().filter(w -> w.getToldAt() != null).map(Waiting::getId).toList();
 		if (!closed.isEmpty() || !toTell.isEmpty()) {
 			events.publishEvent(new Taken(closed, toTell));
@@ -540,9 +541,12 @@ public class WaitingList implements ItemGoneListener {
 		return waiting.claimEmail(waitingId, now, now.minus(SENDING)) > 0;
 	}
 
+	// False if the turn ended while its email was being sent: then they have to hear that, too. With the item
+	// locked, because whoever ends a turn (thingTaken) tells those who were told by then.
 	@Transactional
-	void told(Long waitingId) {
-		waiting.recordTold(waitingId, clock.instant());
+	boolean told(Long waitingId) {
+		waiting.findItemId(waitingId).ifPresent(items::findAndLock);
+		return waiting.recordTold(waitingId, clock.instant()) > 0;
 	}
 
 	// The email couldn't be sent, so the next in line has the turn. This one keeps their place and is tried again

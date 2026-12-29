@@ -171,6 +171,10 @@ public class LoanService {
 		}
 		expirePast(loans.findPastRequest(itemId, borrowerId, dates.today()));
 		items.findAndLock(itemId);
+		// Its owner may have taken it off the shelf, or deleted it, while this waited.
+		if (!items.findAvailable(itemId).orElseThrow(() -> new LoanRuleException("loan.rule.noSuchItem"))) {
+			throw new LoanRuleException("loan.rule.notLending");
+		}
 		if (forDays) {
 			whatTakes(itemId, from, until, null).ifPresent(LoanService::refuseTakenDays);
 		}

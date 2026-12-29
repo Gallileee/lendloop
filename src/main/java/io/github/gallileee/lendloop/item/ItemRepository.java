@@ -33,6 +33,10 @@ public interface ItemRepository extends JpaRepository<Item, Long>, JpaSpecificat
 	@Query("select count(l) > 0 from Loan l where l.item.id = :itemId and l.status = 'RESERVED' and l.dueDate >= :today")
 	boolean isReserved(Long itemId, LocalDate today);
 
+	// As it is now, also when the item was loaded before its row was locked.
+	@Query("select i.available from Item i where i.id = :id")
+	Optional<Boolean> findAvailable(Long id);
+
 	@Query("select i.owner.id from Item i where i.id = :id")
 	Optional<Long> findOwnerId(Long id);
 

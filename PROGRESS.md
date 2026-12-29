@@ -16,7 +16,9 @@ An independent tester then found six more problems, all fixed with a test each:
 - An approval with 299 other requests took 11 seconds, because each closed request flushed and read the whole line again. Now 0.2 s.
 - A server that stopped between claiming and sending the email about a turn never sent it.
 
-Verified: `./mvnw verify` on Java 17: 847 tests, 0 failures, 0 skipped (Docker was running). Nine mutants of the line, turns, locks and emails all fail a test. The jar in demo mode with a scripted Edge at 375 and 1200 px in both languages: no overflow, no missing texts, no console errors; asking for taken days, waiting for them, and asking when it's the turn by keyboard, and the email about the turn in the log.
+The second round (16,769 random actions through two instances, no overlap and no deadlock) found two small gaps, also fixed: a turn that ended while its email was being sent, and a request made at the moment a thing stops being lent.
+
+Verified: `./mvnw verify` on Java 17: 849 tests, 0 failures, 0 skipped (Docker was running). Nine mutants of the line, turns, locks and emails all fail a test. The jar in demo mode with a scripted Edge at 375 and 1200 px in both languages: no overflow, no missing texts, no console errors; asking for taken days, waiting for them, and asking when it's the turn by keyboard, and the email about the turn in the log.
 
 Not done: the length of a turn per thing, showing the place in line. Not verified: a server that really sleeps (Render); the tests set the times back instead.
 
