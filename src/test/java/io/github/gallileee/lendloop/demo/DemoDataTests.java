@@ -56,11 +56,14 @@ class DemoDataTests {
 	void someoneAskedForMoreTimeAndSomeoneIsWaitingForAThingThatIsOut() {
 		assertThat(count("extension_status = 'OPEN' and extension_due_date > due_date")).isEqualTo(1);
 		assertThat(count("status = 'RETURNED' and original_due_date < due_date")).isEqualTo(1);
-		assertThat(jdbc.queryForObject("select count(*) from return_watch", Long.class)).isEqualTo(3);
+		assertThat(jdbc.queryForObject("select count(*) from waiting", Long.class)).isEqualTo(4);
 		assertThat(jdbc.queryForObject("""
-				select count(*) from return_watch w join loan l on l.item_id = w.item_id and l.status = 'ACTIVE'
+				select count(*) from waiting w join loan l on l.item_id = w.item_id and l.status = 'ACTIVE'
 				join item i on i.id = w.item_id where l.borrower_id <> w.user_id and i.owner_id <> w.user_id""",
-				Long.class)).isEqualTo(3);
+				Long.class)).isEqualTo(2);
+		assertThat(jdbc.queryForObject("select count(*) from waiting where turn_until > current_timestamp and told_at is not null",
+				Long.class)).as("someone's turn").isEqualTo(1);
+		assertThat(jdbc.queryForObject("select count(*) from waiting where from_request", Long.class)).isEqualTo(1);
 	}
 
 	@Test

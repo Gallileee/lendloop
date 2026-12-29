@@ -24,12 +24,15 @@ public class ItemService {
 	private final AppUserRepository users;
 	private final ItemPhotoRepository photos;
 	private final Dates dates;
+	private final List<ItemGoneListener> goneListeners;
 
-	public ItemService(ItemRepository items, AppUserRepository users, ItemPhotoRepository photos, Dates dates) {
+	public ItemService(ItemRepository items, AppUserRepository users, ItemPhotoRepository photos, Dates dates,
+			List<ItemGoneListener> goneListeners) {
 		this.items = items;
 		this.users = users;
 		this.photos = photos;
 		this.dates = dates;
+		this.goneListeners = goneListeners;
 	}
 
 	// One page of My things; pages count from 1, also when nothing matches. `total` counts all the
@@ -86,6 +89,11 @@ public class ItemService {
 	// photo: null keeps the one it has, unless the form says to remove it.
 	@Transactional
 	public Item update(Long id, Long ownerId, ItemForm form, ConvertedPhoto photo) {
+		boolean wasLent = getOwned(id, ownerId).isAvailable();
+		if (wasLent && !form.isAvailable()) {
+			// It ends its open requests, so everything is locked as for deleting it.
+			lock(id, ownerId);
+		}
 		Item item = getOwned(id, ownerId);
 		item.update(form.getName().trim(), blankToNull(form.getDescription()), form.getCategory(), form.isAvailable());
 		item.setIsbn(Isbn.parse(form.getIsbn()).orElse(null));
@@ -96,8 +104,9 @@ public class ItemService {
 			item.setPhotoVersion(null);
 			photos.deleteByItemId(id);
 		}
-		if (!item.isAvailable()) {
-			items.deleteReturnWatches(id);
+		if (wasLent && !item.isAvailable()) {
+			items.flush();
+			goneListeners.forEach(l -> l.itemGone(item, false));
 		}
 		return item;
 	}
@@ -117,14 +126,13 @@ public class ItemService {
 	}
 
 	// Deleting would also delete its loans (on delete cascade), so a lent-out item has to be
-	// marked as returned first. Open requests for it are simply dropped, and so is its photo.
+	// marked as returned first. Open requests for it go too, and so does its photo; whoever asked or
+	// waited for it is told (WaitingList.itemGone).
 	@Transactional
 	public void delete(Long id, Long ownerId) {
 		Item item = getOwned(id, ownerId);
-		// Locked, so it can't be lent or promised at the same moment. Its open loans first, in the order in
-		// which LoanService locks them, because deleting the item deletes them too.
-		items.lockOpenLoans(id);
-		items.findAndLock(id);
+		// Its open loans too, because deleting the item deletes them.
+		lock(id, ownerId);
 		if (items.isLentOut(id)) {
 			throw new ItemLentOutException();
 		}
@@ -132,7 +140,16 @@ public class ItemService {
 		if (items.isReserved(id, dates.today())) {
 			throw new ItemReservedException();
 		}
+		goneListeners.forEach(l -> l.itemGone(item, true));
 		items.delete(item);
+	}
+
+	// Locked, so it can't be asked for, lent or promised at the same moment, in the order in which LoanService
+	// does it: the owner, the open loans, the item.
+	private void lock(Long id, Long ownerId) {
+		users.findAndLock(ownerId);
+		items.lockOpenLoans(id);
+		items.findAndLock(id);
 	}
 
 	public static class ItemLentOutException extends RuntimeException {

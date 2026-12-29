@@ -9,6 +9,15 @@
 
     <p th:if="${message}" class="notice" role="status" th:text="${message}">Group created.</p>
     <p th:if="${error}" class="alert" role="alert" th:text="${error}">You can't leave.</p>
+    <!-- After a request for days that are taken. -->
+    <form th:if="${waitOffer}" th:action="@{/loans/waiting}" method="post" class="wait-offer">
+      <input type="hidden" name="itemId" th:value="${waitOffer.itemId}">
+      <input type="hidden" name="groupId" th:value="${waitOffer.groupId}">
+      <input th:if="${waitOffer.from}" type="hidden" name="from" th:value="${waitOffer.from}">
+      <input th:if="${waitOffer.until}" type="hidden" name="until" th:value="${waitOffer.until}">
+      <button type="submit" class="button button-secondary" th:with="days=${waitOffer.from == null} ? null : ${@dates.local(waitOffer.from, waitOffer.until)}"
+              th:text="${days == null} ? #{group.wait} : #{group.wait.days(${days})}">Wait for 10 Jul 2027 – 20 Jul 2027</button>
+    </form>
 
     <section th:if="${inviteUrl}" class="card invite">
       <h2 th:text="#{group.invite.title}">Invite friends</h2>
@@ -88,25 +97,39 @@
             </p>
             <p th:if="${item.description}" class="item-description" th:text="${item.description}">Base game.</p>
             <p th:replace="~{fragments :: reservations(${loans.reservations(item.id)}, ${page.me.user.id}, ${item.owner.id == page.me.user.id})}"></p>
+            <p th:unless="${#lists.isEmpty(line.days(item.id))}" class="muted">
+              <a th:href="@{/loans#waiting}" th:text="#{group.waiting.days}">In line for</a>
+              <th:block th:each="w,at : ${line.days(item.id)}"><th:block th:text="${@dates.local(w.startDate, w.dueDate)}">10 Jul 2027 – 20 Jul 2027</th:block><th:block
+                  th:unless="${at.last}">, </th:block></th:block></p>
             </div>
           </div>
           <div class="item-actions" th:with="mine=${item.owner.id == page.me.user.id},
                                               active=${loans.activeLoan(item.id)}">
             <span th:if="${active != null and active.isBorrowedBy(page.me.user.id)}" class="status status-on"
                   th:text="#{group.item.youHaveIt}">You have it</span>
-            <th:block th:if="${active != null and !active.isBorrowedBy(page.me.user.id)}"
-                      th:with="waiting=${watched.contains(item.id)}">
-              <a th:if="${waiting and watchEmailsOff}" class="status status-off" th:href="@{/settings}"
-                 th:text="#{group.watch.emailsOff}">Your emails about requests are off</a>
-              <span th:unless="${waiting and watchEmailsOff}" class="status status-off" th:text="${mine} ? #{common.lentTo(${active.borrowerDisplayName})}
-                    : (${waiting} ? #{group.watch.waiting} : #{group.item.onLoan})">On loan</span>
-              <form th:unless="${mine}" th:action="${waiting} ? @{/loans/watch/stop} : @{/loans/watch}" method="post">
+            <span th:if="${mine and active != null}" class="status status-off"
+                  th:text="#{common.lentTo(${active.borrowerDisplayName})}">Lent to Sam</span>
+            <!-- Taken now, or free only for whoever is first in line. -->
+            <th:block th:if="${!mine and (active == null or !active.isBorrowedBy(page.me.user.id))}"
+                      th:with="inLine=${line.isWaitingForNow(item.id)},
+                               taken=${active != null or days.get(item.id).min.isAfter(today) or line.isOthersFirst(item.id)}">
+              <a th:if="${line.isMyTurn(item.id)}" class="status status-on" th:href="@{/loans#waiting}"
+                 th:text="#{waiting.yourTurn}">Your turn</a>
+              <a th:if="${inLine and !line.isMyTurn(item.id) and waitingUntold}" class="status status-off" th:href="@{/settings}"
+                 th:text="#{group.waiting.emailsOff}">We can't tell you: request emails are off</a>
+              <a th:if="${inLine and !line.isMyTurn(item.id) and !waitingUntold}" class="status status-off" th:href="@{/loans#waiting}"
+                 th:text="#{group.waiting}">We'll tell you when it's your turn</a>
+              <span th:if="${taken and !inLine and !line.isMyTurn(item.id)}" class="status status-off"
+                    th:text="${active != null} ? #{group.item.onLoan} : (${days.get(item.id).min.isAfter(today)}
+                      ? #{group.item.reserved} : #{group.item.othersFirst})">On loan</span>
+              <form th:if="${inLine or (taken and !line.isMyTurn(item.id))}"
+                    th:action="${inLine} ? @{/loans/waiting/stop} : @{/loans/waiting}" method="post">
                 <input type="hidden" name="itemId" th:value="${item.id}">
                 <input type="hidden" name="groupId" th:value="${page.group.id}">
-                <button th:unless="${waiting}" type="submit" class="button button-secondary"
-                        th:text="#{group.watch}">Tell me when it's back</button>
-                <button th:if="${waiting}" type="submit" class="button button-secondary"
-                        th:attr="aria-label=|#{common.cancel}: #{group.watch.waiting}|" th:text="#{common.cancel}">Cancel</button>
+                <button th:unless="${inLine}" type="submit" class="button button-secondary"
+                        th:attr="aria-label=|#{group.wait}: ${item.name}|" th:text="#{group.wait}">Wait for it</button>
+                <button th:if="${inLine}" type="submit" class="button button-secondary"
+                        th:attr="aria-label=|#{waiting.stop}: ${item.name}|" th:text="#{waiting.stop}">Stop waiting</button>
               </form>
             </th:block>
             <a th:if="${loans.isRequestedByMe(item.id)}" class="status status-off"
@@ -115,7 +138,8 @@
             <details th:if="${!mine and !loans.isRequestedByMe(item.id)
                               and (active == null or !active.isBorrowedBy(page.me.user.id))
                               and !days.get(item.id).min.isAfter(days.get(item.id).max)}" class="ask"
-                     th:with="range=${days.get(item.id)},later=${range.min.isAfter(today)}">
+                     th:with="range=${days.get(item.id)},othersFirst=${line.isOthersFirst(item.id)},
+                              later=${range.min.isAfter(today) or line.isOthersFirst(item.id)}">
               <summary class="button button-secondary" th:text="${!later} ? #{group.ask} : #{group.reserve}">Ask to borrow</summary>
               <form th:action="@{/loans}" method="post" class="form ask-form">
                 <input type="hidden" name="itemId" th:value="${item.id}">
@@ -126,7 +150,8 @@
                             th:placeholder="#{group.ask.message.placeholder}"></textarea>
                 </label>
                 <p th:if="${later}" class="hint" th:text="${active != null and active.isOverdueOn(today)}
-                    ? #{group.reserve.overdue} : #{group.reserve.from(${@dates.local(range.min)})}">Someone
+                    ? #{group.reserve.overdue} : (${range.min.isAfter(today)} ? #{group.reserve.from(${@dates.local(range.min)})}
+                    : #{group.reserve.othersFirst})">Someone
                   has it now. It should be free from 18 Nov 2026.</p>
                 <fieldset class="days">
                   <legend><th:block th:text="#{group.ask.days}">For certain days</th:block>

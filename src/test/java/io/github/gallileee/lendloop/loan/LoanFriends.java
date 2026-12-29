@@ -36,7 +36,7 @@ import org.springframework.mail.javamail.JavaMailSender;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.ResultActions;
 
-// What ExtensionTests and ReturnWatchTests start from: Alex owns Catan and has lent it to Sam until
+// What ExtensionTests and WaitingListTests start from: Alex owns Catan and has lent it to Sam until
 // `due`; Kim is in the same group. Everyone can be emailed, by a mock mail server.
 abstract class LoanFriends extends WebTest {
 

@@ -11,7 +11,7 @@
 
     <p th:if="${#lists.isEmpty(o.incomingRequests) and #lists.isEmpty(o.lentOut) and #lists.isEmpty(o.borrowed)
                  and #lists.isEmpty(o.myRequests) and #lists.isEmpty(o.promised) and #lists.isEmpty(o.reserved)
-                 and #lists.isEmpty(o.history)}" class="card empty muted">
+                 and #lists.isEmpty(o.history) and #lists.isEmpty(waiting)}" class="card empty muted">
       <th:block th:text="#{loans.empty}">Nothing borrowed or lent yet. Open one of your</th:block>
       <a th:href="@{/groups}" th:text="#{loans.empty.groups}">groups</a>
       <th:block th:text="#{loans.empty.middle}">and ask for something, … under</th:block>
@@ -82,6 +82,57 @@
             <form th:action="@{/loans/{id}/extension/decline(id=${loan.id})}" method="post">
               <input type="hidden" name="dueDate" th:value="${loan.extensionDueDate}">
               <button type="submit" class="button button-secondary" th:text="#{loans.decline}">Decline</button>
+            </form>
+          </div>
+        </li>
+      </ul>
+    </section>
+
+    <!-- Things I wait for; those I can ask for now come first. -->
+    <section th:unless="${#lists.isEmpty(waiting)}">
+      <h2 class="section-title" id="waiting"><th:block th:text="#{waiting.title}">In line for</th:block>
+        <span class="count" th:text="${#lists.size(waiting)}">1</span></h2>
+      <p th:if="${waitingUntold}" class="hint"><th:block th:text="#{waiting.untold}">We can't email you when it's your turn.</th:block>
+        <a th:href="@{/settings}" th:text="#{waiting.untold.link}">Email settings</a></p>
+      <ul class="item-list">
+        <li th:each="e : ${waiting}" class="card loan"
+            th:with="w=${e.waiting},owner=${e.waiting.item.owner.displayName},
+                     days=${e.waiting.forDays} ? ${@dates.local(e.waiting.startDate, e.waiting.dueDate)} : #{waiting.asSoonAsFree},
+                     other=${e.other == null} ? null : ${@dates.local(e.other.from, e.other.until)}">
+          <div class="item-main">
+            <h3 class="item-name" th:text="${w.item.name}">Tent</h3>
+            <p class="item-meta">
+              <span th:text="#{common.from(${owner})}">from Alex</span>
+              <span class="status" th:text="${days}">10 Jul 2027 – 20 Jul 2027</span>
+              <span th:if="${e.turn}" class="status status-on" th:text="#{waiting.yourTurn}">Your turn</span>
+              <span th:if="${e.free and !e.turn}" class="status status-on" th:text="#{waiting.free}">Free now</span>
+              <span th:unless="${e.free}" class="status status-off" th:text="#{loans.waiting}">Waiting</span>
+            </p>
+            <p th:if="${e.turn}" class="hint" th:text="#{waiting.turn.hint(${owner}, ${@dates.localDateTime(w.turnUntil)})}">
+              Until 30 Dec 2026, 18:00 nobody else can ask before you. Alex decides.</p>
+            <p th:if="${w.fromRequest and !e.free and !e.behind}" class="hint" th:text="#{waiting.taken.hint}">
+              Someone else got it, so your request can't be met. You are in line instead.</p>
+            <p th:if="${e.overdue}" class="hint" th:text="#{waiting.overdue.hint}">It should be back by now.</p>
+            <p th:if="${e.behind}" class="hint" th:text="#{waiting.behind.hint}">It is free, but someone waited longer.</p>
+            <p th:unless="${#lists.isEmpty(e.free())}" class="hint"><th:block th:text="#{waiting.freeDays}">Free days nearby:</th:block>
+              <th:block th:each="d,at : ${e.free()}"><th:block th:text="${d.until == lastDay} ? #{waiting.freeFrom(${@dates.local(d.from)})}
+                : ${@dates.local(d.from, d.until)}">1 Jul 2027 – 9 Jul 2027</th:block><th:block th:unless="${at.last}">, </th:block></th:block></p>
+            <p th:if="${e.asked}" class="hint" th:text="#{waiting.asked.hint}">You have another open request for it.</p>
+          </div>
+          <div class="loan-actions">
+            <form th:if="${e.free and !e.asked}" th:action="@{/loans/waiting/{id}/ask(id=${w.id})}" method="post">
+              <button type="submit" class="button" th:attr="aria-label=|#{group.ask.submit(${owner})}: ${w.item.name}, ${days}|"
+                      th:text="#{group.ask.submit(${owner})}">Ask Alex</button>
+            </form>
+            <form th:if="${other != null and !e.asked}" th:action="@{/loans/waiting/{id}/ask(id=${w.id})}" method="post">
+              <input type="hidden" name="from" th:value="${e.other.from}">
+              <input type="hidden" name="until" th:value="${e.other.until}">
+              <button type="submit" class="button button-secondary" th:attr="aria-label=|#{waiting.askOther(${other})}: ${w.item.name}|"
+                      th:text="#{waiting.askOther(${other})}">Ask for 21 Jul 2027 – 31 Jul 2027 instead</button>
+            </form>
+            <form th:action="@{/loans/waiting/{id}/stop(id=${w.id})}" method="post">
+              <button type="submit" class="button button-secondary" th:attr="aria-label=|#{waiting.stop}: ${w.item.name}, ${days}|"
+                      th:text="#{waiting.stop}">Stop waiting</button>
             </form>
           </div>
         </li>

@@ -2,9 +2,11 @@ package io.github.gallileee.lendloop.security;
 
 import io.github.gallileee.lendloop.group.AppGroupRepository;
 import io.github.gallileee.lendloop.group.GroupMemberRepository;
+import io.github.gallileee.lendloop.item.ItemRepository;
 import io.github.gallileee.lendloop.loan.DeletedAccountRequests;
 import io.github.gallileee.lendloop.loan.LoanRepository;
 import io.github.gallileee.lendloop.loan.LoanService;
+import io.github.gallileee.lendloop.loan.WaitingList;
 import io.github.gallileee.lendloop.user.AppUser;
 import io.github.gallileee.lendloop.user.AppUserRepository;
 import java.util.List;
@@ -35,20 +37,24 @@ public class AccountDeletionService {
 	private final GroupMemberRepository members;
 	private final AppGroupRepository groups;
 	private final LoanRepository loans;
+	private final ItemRepository items;
 	private final LoanService loanService;
 	private final DeletedAccountRequests openRequests;
+	private final WaitingList waiting;
 	private final PasswordEncoder passwordEncoder;
 	private final LoginThrottle loginThrottle;
 
 	public AccountDeletionService(AppUserRepository users, GroupMemberRepository members, AppGroupRepository groups,
-			LoanRepository loans, LoanService loanService, DeletedAccountRequests openRequests, PasswordEncoder passwordEncoder,
+			LoanRepository loans, ItemRepository items, LoanService loanService, DeletedAccountRequests openRequests, WaitingList waiting, PasswordEncoder passwordEncoder,
 			LoginThrottle loginThrottle) {
 		this.users = users;
 		this.members = members;
 		this.groups = groups;
 		this.loans = loans;
+		this.items = items;
 		this.loanService = loanService;
 		this.openRequests = openRequests;
+		this.waiting = waiting;
 		this.passwordEncoder = passwordEncoder;
 		this.loginThrottle = loginThrottle;
 	}
@@ -93,11 +99,16 @@ public class AccountDeletionService {
 		if (blockers(userId).any()) {
 			return Result.BLOCKED;
 		}
+		// Before the account's own row goes: an owner may be giving a thing to someone else right now and putting
+		// this person's request on the waiting list, which needs that row.
+		loans.lockOpenOf(userId);
+		items.lockOf(userId);
 		for (Long groupId : members.findGroupIdsWhereAlone(userId)) {
 			members.deleteByGroupId(groupId);
 			groups.deleteById(groupId);
 		}
 		openRequests.accountIsBeingDeleted(userId);
+		waiting.accountIsBeingDeleted(userId);
 		loanService.forgetBorrower(userId);
 		users.deleteAccount(userId);
 		log.info("User {} deleted their account", userId);

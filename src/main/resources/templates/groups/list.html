@@ -4,6 +4,7 @@
 <body>
   <header th:replace="~{fragments :: topbar}"></header>
   <main>
+    <p th:if="${error}" class="alert" role="alert" th:text="${error}">Please try again.</p>
     <h1 th:text="#{nav.groups}">Groups</h1>
     <p class="lead" th:text="#{groups.lead}">Friends, flatmates or a club.</p>
 

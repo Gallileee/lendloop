@@ -46,7 +46,7 @@ public interface GroupMemberRepository extends JpaRepository<GroupMember, Long> 
 	@Query("delete from GroupMember m where m.group.id = :groupId")
 	int deleteByGroupId(Long groupId);
 
-	@Query("select m.user.id from GroupMember m where m.group.id = :groupId")
+	@Query("select m.user.id from GroupMember m where m.group.id = :groupId order by m.user.id")
 	List<Long> findUserIdsByGroupId(Long groupId);
 
 	// Whether two users are together in at least one group (who may borrow from whom).

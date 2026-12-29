@@ -1,6 +1,5 @@
 package io.github.gallileee.lendloop.loan;
 
-import io.github.gallileee.lendloop.item.Item;
 import io.github.gallileee.lendloop.mail.Mailer;
 import io.github.gallileee.lendloop.user.AppUser;
 import io.github.gallileee.lendloop.user.EmailList;
@@ -26,7 +25,6 @@ class ReminderMailer {
 	private final Messages messages;
 	private final UnsubscribeLinks unsubscribeLinks;
 	private final String loansUrl;
-	private final String groupsUrl;
 	private final String settingsUrl;
 
 	ReminderMailer(Mailer mailer, Dates dates, Messages messages, UnsubscribeLinks unsubscribeLinks,
@@ -37,7 +35,6 @@ class ReminderMailer {
 		this.unsubscribeLinks = unsubscribeLinks;
 		String base = baseUrl.replaceAll("/+$", "");
 		this.loansUrl = base + "/loans";
-		this.groupsUrl = base + "/groups";
 		this.settingsUrl = base + "/settings";
 	}
 
@@ -80,8 +77,21 @@ class ReminderMailer {
 		deliver(writeLapseDigest(to, lapses));
 	}
 
-	void sendItemBack(AppUser to, Item item, List<Loan> reservations) throws MailException {
-		deliver(writeItemBack(to, item, reservations));
+	void sendTurn(Waiting waiting, List<Loan> taking) throws MailException {
+		deliver(writeTurn(waiting, taking));
+	}
+
+	// outlook: their new place in the line, or null if they have none.
+	void sendTaken(Loan request, WaitingList.Outlook outlook) throws MailException {
+		deliver(writeTaken(request, outlook));
+	}
+
+	void sendTurnOver(WaitingList.Outlook outlook) throws MailException {
+		deliver(writeTurnOver(outlook));
+	}
+
+	void sendGone(AppUser to, String ownerName, List<String> itemNames) throws MailException {
+		deliver(writeGone(to, ownerName, itemNames));
 	}
 
 	private void deliver(Email mail) {
@@ -341,16 +351,82 @@ class ReminderMailer {
 				messages.in(lang, "mail.requestDigest.intro", String.join("\n", lines)));
 	}
 
-	// For someone who asked to be told. Not who had it: they may share no group with that person.
-	Email writeItemBack(AppUser to, Item item, List<Loan> reservations) {
+	// The emails to people on the waiting list. None says who has the thing or who else waits: they may share
+	// no group with that person.
+
+	Email writeTurn(Waiting waiting, List<Loan> taking) {
+		AppUser to = waiting.getUser();
 		Locale lang = to.getLocale();
-		String name = singleLine(item.getName());
-		String owner = singleLine(item.getOwner().getDisplayName());
-		return mail(to, EmailList.REQUESTS, messages.in(lang, "mail.itemBack.subject", name),
-				messages.in(lang, "mail.itemBack.body", name, owner, groupsUrl) + (reservations.isEmpty() ? ""
-						: "\n\n" + messages.in(lang, "mail.itemBack.reserved", reservations.stream()
-							.map(l -> dates.format(l.getStartDate(), l.getDueDate(), lang))
-							.collect(Collectors.joining(", ")))));
+		String item = singleLine(waiting.getItem().getName());
+		String owner = singleLine(waiting.getItem().getOwner().getDisplayName());
+		String until = dates.format(waiting.getTurnUntil(), lang);
+		if (waiting.isForDays()) {
+			Days days = waiting.needed(dates.today());
+			String text = dates.format(days.from(), days.until(), lang);
+			return mail(to, EmailList.REQUESTS, messages.in(lang, "mail.turnDays.subject", item, text),
+					messages.in(lang, "mail.turnDays.body", item, owner, text) + turnAdvice(lang, owner, until));
+		}
+		// "As soon as it is free" can end soon.
+		String reserved = taking.stream()
+			.filter(l -> l.getStatus() == LoanStatus.RESERVED && !l.getDueDate().isBefore(dates.today()))
+			.map(l -> dates.format(l.getStartDate(), l.getDueDate(), lang))
+			.collect(Collectors.joining(", "));
+		return mail(to, EmailList.REQUESTS, messages.in(lang, "mail.turn.subject", item),
+				messages.in(lang, "mail.turn.body", item, owner)
+						+ (reserved.isEmpty() ? "" : " " + messages.in(lang, "mail.turn.reserved", reserved))
+						+ turnAdvice(lang, owner, until));
+	}
+
+	private String turnAdvice(Locale lang, String owner, String until) {
+		return "\n\n" + messages.in(lang, "mail.turn.advice", owner, until);
+	}
+
+	// Someone else got what they asked for.
+	Email writeTaken(Loan request, WaitingList.Outlook outlook) {
+		AppUser to = request.getBorrower();
+		Locale lang = to.getLocale();
+		String item = singleLine(request.getItem().getName());
+		String owner = singleLine(request.getItem().getOwner().getDisplayName());
+		String what = request.isForDays()
+				? messages.in(lang, "mail.takenDays.body", item, owner,
+						dates.format(request.getStartDate(), request.getDueDate(), lang))
+				: messages.in(lang, "mail.taken.body", item, owner);
+		return mail(to, EmailList.REQUESTS, messages.in(lang, "mail.taken.subject", item),
+				what + (outlook == null ? "" : "\n\n" + messages.in(lang, "mail.taken.inLine") + otherDays(outlook, lang)));
+	}
+
+	// They were told it was their turn, and then the owner lent it to someone else.
+	Email writeTurnOver(WaitingList.Outlook outlook) {
+		AppUser to = outlook.waiting().getUser();
+		Locale lang = to.getLocale();
+		String item = singleLine(outlook.waiting().getItem().getName());
+		String owner = singleLine(outlook.waiting().getItem().getOwner().getDisplayName());
+		return mail(to, EmailList.REQUESTS, messages.in(lang, "mail.turnOver.subject", item),
+				messages.in(lang, "mail.turnOver.body", item, owner) + otherDays(outlook, lang));
+	}
+
+	private String otherDays(WaitingList.Outlook outlook, Locale lang) {
+		if (outlook.free().isEmpty()) {
+			return "";
+		}
+		LocalDate last = dates.today().plusDays(LoanService.MAX_LOAN_DAYS);
+		String free = outlook.free().stream()
+			.map(d -> d.until().equals(last) ? messages.in(lang, "waiting.freeFrom", dates.format(d.from(), lang))
+					: dates.format(d.from(), d.until(), lang))
+			.collect(Collectors.joining(", "));
+		return "\n\n" + messages.in(lang, "mail.otherDays", free) + (outlook.other() == null ? "" : " "
+				+ messages.in(lang, "mail.otherDays.ask", dates.format(outlook.other().from(), outlook.other().until(), lang)));
+	}
+
+	// The owner stopped lending it, deleted it or deleted their account.
+	Email writeGone(AppUser to, String ownerName, List<String> itemNames) {
+		Locale lang = to.getLocale();
+		String owner = singleLine(ownerName);
+		String names = itemNames.stream()
+			.map(name -> messages.in(lang, "mail.quoted", singleLine(name)))
+			.collect(Collectors.joining(", "));
+		return mail(to, EmailList.REQUESTS, messages.in(lang, "mail.gone.subject", owner, names),
+				messages.in(lang, "mail.gone.body", owner, names));
 	}
 
 	// Every email ends with a one-click link that turns off this kind of email, and a link to

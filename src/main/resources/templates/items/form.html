@@ -78,6 +78,7 @@
         <input type="checkbox" th:field="*{available}">
         <th:block th:text="#{itemForm.available}">Friends can ask to borrow it</th:block>
       </label>
+      <span class="hint muted" th:if="${item != null and item.available}" th:text="#{itemForm.available.hint}">Turning it off closes the open requests.</span>
       <span class="field-error" th:if="${#fields.hasErrors('available')}" th:errors="*{available}"></span>
       <div class="form-actions">
         <button type="submit" class="button" th:text="${item} ? #{common.save} : #{itemForm.add}">Add item</button>

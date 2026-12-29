@@ -14,13 +14,15 @@ import io.github.gallileee.lendloop.item.PhotoConverter;
 import io.github.gallileee.lendloop.item.UnusablePhotoException;
 import io.github.gallileee.lendloop.loan.Loan;
 import io.github.gallileee.lendloop.loan.LoanRepository;
-import io.github.gallileee.lendloop.loan.ReturnWatch;
-import io.github.gallileee.lendloop.loan.ReturnWatchRepository;
+import io.github.gallileee.lendloop.loan.Waiting;
+import io.github.gallileee.lendloop.loan.WaitingRepository;
 import io.github.gallileee.lendloop.user.AppUser;
 import io.github.gallileee.lendloop.user.AppUserRepository;
 import io.github.gallileee.lendloop.web.Dates;
 import io.github.gallileee.lendloop.wanted.WantedItem;
 import io.github.gallileee.lendloop.wanted.WantedItemRepository;
+import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneId;
@@ -61,16 +63,18 @@ class DemoData implements ApplicationRunner {
 	private final LoanRepository loans;
 	private final ItemService itemService;
 	private final PhotoConverter photoConverter;
-	private final ReturnWatchRepository watches;
+	private final WaitingRepository waiting;
 	private final WantedItemRepository wanted;
 	private final InviteTokens tokens;
 	private final PasswordEncoder passwordEncoder;
 	private final Dates dates;
+	private final Clock clock;
 
 	DemoData(AppUserRepository users, AppGroupRepository groups, GroupMemberRepository members, ItemRepository items,
-			LoanRepository loans, ReturnWatchRepository watches, WantedItemRepository wanted, ItemService itemService,
+			LoanRepository loans, WaitingRepository waiting, WantedItemRepository wanted, ItemService itemService,
 			PhotoConverter photoConverter,
-			InviteTokens tokens, PasswordEncoder passwordEncoder, Dates dates) {
+			InviteTokens tokens, PasswordEncoder passwordEncoder, Dates dates,
+			Clock clock) {
 		this.users = users;
 		this.groups = groups;
 		this.members = members;
@@ -78,11 +82,12 @@ class DemoData implements ApplicationRunner {
 		this.loans = loans;
 		this.itemService = itemService;
 		this.photoConverter = photoConverter;
-		this.watches = watches;
+		this.waiting = waiting;
 		this.wanted = wanted;
 		this.tokens = tokens;
 		this.passwordEncoder = passwordEncoder;
 		this.dates = dates;
+		this.clock = clock;
 	}
 
 	@Override
@@ -153,10 +158,14 @@ class DemoData implements ApplicationRunner {
 		missed.reserve(daysAgo(59));
 		missed.expire(daysAgo(47));
 
-		// Told when it's back. Martin's own overdue loan of Dune is what Petra waits for.
-		watches.save(new ReturnWatch(tent, martin, daysAgo(2)));
-		watches.save(new ReturnWatch(dune, petra, daysAgo(3)));
-		watches.save(new ReturnWatch(programmer, anna, daysAgo(1)));
+		// In line. Martin's own overdue loan of Dune is what Petra waits for, and it has just become her turn to
+		// ask for Ticket to Ride. Martin asked for the drill, too, for the days Petra got.
+		waiting.save(new Waiting(dune, petra, null, daysAgo(3)));
+		waiting.save(new Waiting(programmer, anna, null, daysAgo(1)));
+		waiting.save(new Waiting(trains, petra, null, daysAgo(4)).withTurn(now().plus(Duration.ofDays(1)), now()));
+		Loan late = loans.save(new Loan(drill, martin, "New shelves in the hall.", today().plusDays(5), today().plusDays(8), daysAgo(3)));
+		waiting.save(Waiting.insteadOf(late));
+		late.markTaken(daysAgo(2));
 
 		// Nobody has listed one, so Anna and Petra can answer "I have one".
 		wanted.save(new WantedItem(flat, martin, "Camping stove", "For a weekend by the lake. Gas or spirit, either is fine.",
@@ -205,6 +214,10 @@ class DemoData implements ApplicationRunner {
 
 	private void returned(Item item, AppUser borrower, String message, int daysAgo, int dueInDays, int returnedDaysAgo) {
 		lent(item, borrower, message, daysAgo, dueInDays).markReturned(daysAgo(returnedDaysAgo));
+	}
+
+	private Instant now() {
+		return clock.instant();
 	}
 
 	private LocalDate today() {

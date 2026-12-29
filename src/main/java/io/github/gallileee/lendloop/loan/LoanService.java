@@ -22,6 +22,7 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
@@ -42,7 +43,9 @@ import org.springframework.transaction.annotation.Transactional;
 //
 // Whatever takes an item for some days first locks the item's row and then asks whatTakes, so two
 // reservations for the same days can't both pass. Locks are always taken in this order: a user, a loan,
-// its item.
+// its item. Whoever takes one locks all the item's open loans first, by id, because the requests that can't be
+// met any more are closed with it (WaitingList.thingTaken). Requests for an owner's things and whatever takes
+// them follow each other by the owner's row, so no request slips in between and stays open for nothing.
 //
 // Everything that changes an existing loan locks its row first. A save
 // writes every column, so otherwise an accept that overlaps a return would make the loan active
@@ -67,18 +70,18 @@ public class LoanService {
 	private final ItemRepository items;
 	private final AppUserRepository users;
 	private final GroupMemberRepository members;
-	private final ReturnWatches watches;
+	private final WaitingList waiting;
 	private final Dates dates;
 	private final Clock clock;
 	private final ApplicationEventPublisher events;
 
 	public LoanService(LoanRepository loans, ItemRepository items, AppUserRepository users,
-			GroupMemberRepository members, ReturnWatches watches, Dates dates, Clock clock, ApplicationEventPublisher events) {
+			GroupMemberRepository members, WaitingList waiting, Dates dates, Clock clock, ApplicationEventPublisher events) {
 		this.loans = loans;
 		this.items = items;
 		this.users = users;
 		this.members = members;
-		this.watches = watches;
+		this.waiting = waiting;
 		this.dates = dates;
 		this.clock = clock;
 		this.events = events;
@@ -115,6 +118,10 @@ public class LoanService {
 
 		public List<Loan> reservations(Long itemId) {
 			return reservedByItemId.getOrDefault(itemId, List.of());
+		}
+
+		List<Loan> taking(Long itemId) {
+			return Stream.concat(Stream.ofNullable(activeLoan(itemId)), reservations(itemId).stream()).toList();
 		}
 
 		public boolean isOnLoan(Long itemId) {
@@ -155,7 +162,20 @@ public class LoanService {
 		}
 		boolean forDays = from != null || until != null;
 		if (forDays) {
-			requireValidDays(from, until);
+			validDays(from, until, dates.today());
+		}
+		// Asked again now that neither can leave the group or their account.
+		waiting.lockWithOwner(itemId, borrowerId);
+		if (!members.shareAGroup(borrowerId, ownerId)) {
+			throw new LoanRuleException("loan.rule.noSuchItem");
+		}
+		expirePast(loans.findPastRequest(itemId, borrowerId, dates.today()));
+		items.findAndLock(itemId);
+		// Its owner may have taken it off the shelf, or deleted it, while this waited.
+		if (!items.findAvailable(itemId).orElseThrow(() -> new LoanRuleException("loan.rule.noSuchItem"))) {
+			throw new LoanRuleException("loan.rule.notLending");
+		}
+		if (forDays) {
 			whatTakes(itemId, from, until, null).ifPresent(LoanService::refuseTakenDays);
 		}
 		else {
@@ -166,15 +186,35 @@ public class LoanService {
 				throw new LoanRuleException("loan.rule.reservedNow", by.getDueDate());
 			});
 		}
-		expirePast(loans.findPastRequest(itemId, borrowerId, dates.today()));
 		if (loans.existsByItemIdAndBorrowerIdAndStatus(itemId, borrowerId, LoanStatus.REQUESTED)) {
 			throw new LoanRuleException("loan.rule.alreadyAsked");
+		}
+		if (waiting.isJumpingTheLine(itemId, borrowerId, forDays ? new Days(from, until) : Days.fromNow(dates.today()))) {
+			throw new LoanRuleException("waiting.rule.othersFirst");
 		}
 		String note = note(message);
 		AppUser borrower = users.getReferenceById(borrowerId);
 		Loan loan = loans.saveAndFlush(forDays ? new Loan(item, borrower, note, from, until, clock.instant())
 				: new Loan(item, borrower, note, clock.instant()));
+		waiting.asked(loan);
 		events.publishEvent(new RequestEvent(loan.getId(), RequestEvent.Kind.REQUESTED));
+		return loan;
+	}
+
+	// From the waiting list, instead of going on waiting: for what they waited for, or, with both days, for
+	// those. If it can't be asked for, they stay in the line.
+	@Transactional
+	public Loan requestInstead(Long waitingId, Long borrowerId, LocalDate from, LocalDate until) {
+		Waiting entry = waiting.mine(waitingId, borrowerId);
+		LocalDate today = dates.today();
+		if (entry.isPast(today)) {
+			throw new LoanRuleException("loan.rule.daysPassed");
+		}
+		boolean same = from == null && until == null;
+		Days days = same && entry.isForDays() ? entry.needed(today) : null;
+		Loan loan = request(entry.getItem().getId(), borrowerId, entry.getMessage(), days == null ? from : days.from(),
+				days == null ? until : days.until());
+		waiting.leave(waitingId, borrowerId);
 		return loan;
 	}
 
@@ -182,8 +222,8 @@ public class LoanService {
 	// day on, a loan right away.
 	@Transactional
 	public Loan approve(Long loanId, Long ownerId, LocalDate dueDate) {
-		waitForBorrower(loanId, ownerId);
-		lock(loanId, ownerId);
+		lockPeople(loanId, ownerId);
+		lockWithOthers(loanId, ownerId);
 		Loan loan = asOwner(loanId, ownerId);
 		if (loan.getStatus() != LoanStatus.REQUESTED) {
 			throw new LoanRuleException("loan.rule.alreadyAnswered");
@@ -194,6 +234,7 @@ public class LoanService {
 				.ifPresent(LoanService::refuseTakenDays);
 			loan.reserve(clock.instant());
 			loans.flush();
+			loan.setOthersInLine(waiting.thingTaken(loan));
 			events.publishEvent(new RequestEvent(loan.getId(), RequestEvent.Kind.RESERVED));
 			return loan;
 		}
@@ -205,6 +246,7 @@ public class LoanService {
 		requireFreeFromNow(loan.getItem().getId(), until, loanId);
 		loan.approve(until, clock.instant());
 		loans.flush();
+		loan.setOthersInLine(waiting.thingTaken(loan));
 		events.publishEvent(new RequestEvent(loan.getId(), RequestEvent.Kind.APPROVED));
 		return loan;
 	}
@@ -213,11 +255,8 @@ public class LoanService {
 	// nobody else has it or gets it before.
 	@Transactional
 	public Loan handOver(Long loanId, Long ownerId) {
-		waitForBorrower(loanId, ownerId);
-		// Another loan may end here, so all the open ones of the item are locked, in the order in which
-		// deleting the item does it.
-		loans.findItemId(loanId, ownerId).ifPresent(items::lockOpenLoans);
-		lock(loanId, ownerId);
+		lockPeople(loanId, ownerId);
+		lockWithOthers(loanId, ownerId);
 		Loan loan = asOwner(loanId, ownerId);
 		if (loan.getStatus() == LoanStatus.RESERVED) {
 			if (loan.getDueDate().isBefore(dates.today())) {
@@ -235,14 +274,17 @@ public class LoanService {
 		}
 		loan.handOver(clock.instant());
 		loans.flush();
+		loan.setOthersInLine(waiting.thingTaken(loan));
 		return loan;
 	}
 
-	// If the borrower is deleting their account right now, this waits until that is done. The other way
-	// round, the deletion waits for this and then finds a loan that isn't back yet.
-	private void waitForBorrower(Long loanId, Long ownerId) {
+	// Both people, by id. If the borrower is deleting their account right now, this waits until that is done.
+	// The other way round, the deletion waits for this and then finds a loan that isn't back yet.
+	private void lockPeople(Long loanId, Long ownerId) {
 		loans.findBorrowerId(loanId, ownerId).ifPresent(borrowerId -> {
-			if (users.findAndLock(borrowerId).isEmpty()) {
+			boolean bothThere = Stream.of(borrowerId, ownerId).sorted().allMatch(id -> users.findAndLock(id).isPresent());
+			// It was there a moment ago: deleted with an account, or with the thing.
+			if (!bothThere || !loans.existsById(loanId)) {
 				throw new LoanRuleException("loan.rule.gone");
 			}
 		});
@@ -255,7 +297,7 @@ public class LoanService {
 		Loan loan = asOwner(loanId, ownerId);
 		loan.callOff(clock.instant());
 		loans.flush();
-		watches.itemReturned(loan.getItem().getId());
+		waiting.review(List.of(loan.getItem().getId()));
 		events.publishEvent(new RequestEvent(loan.getId(), RequestEvent.Kind.CALLED_OFF));
 		return loan;
 	}
@@ -273,7 +315,7 @@ public class LoanService {
 			if (loan != null && (loan.getStatus() == LoanStatus.REQUESTED || loan.getStatus() == LoanStatus.RESERVED)) {
 				loan.expire(clock.instant());
 				loans.flush();
-				watches.itemReturned(loan.getItem().getId());
+				waiting.review(List.of(loan.getItem().getId()));
 				expired++;
 			}
 		}
@@ -295,6 +337,8 @@ public class LoanService {
 			throw new LoanRuleException("loan.rule.nameTooLong", MAX_NAME_LENGTH);
 		}
 		requireValidDueDate(dueDate);
+		users.findAndLock(ownerId);
+		items.lockOpenLoans(itemId);
 		items.findAndLock(itemId);
 		requireFreeFromNow(itemId, dueDate, null);
 		// "grandma" after an earlier "Grandma" is the same person: keep the spelling already used.
@@ -302,7 +346,9 @@ public class LoanService {
 			.filter(name::equalsIgnoreCase)
 			.findFirst()
 			.orElse(name);
-		return loans.saveAndFlush(Loan.toOutsider(item, known, dueDate, clock.instant()));
+		Loan loan = loans.saveAndFlush(Loan.toOutsider(item, known, dueDate, clock.instant()));
+		loan.setOthersInLine(waiting.thingTaken(loan));
+		return loan;
 	}
 
 	@Transactional
@@ -310,18 +356,19 @@ public class LoanService {
 		lock(loanId, ownerId);
 		Loan loan = asOwner(loanId, ownerId);
 		loan.decline(clock.instant());
+		waiting.review(List.of(loan.getItem().getId()));
 		events.publishEvent(new RequestEvent(loan.getId(), RequestEvent.Kind.DECLINED));
 		return loan;
 	}
 
-	// Also tells whoever is waiting for the item. A proposed due date still open is simply dropped.
+	// Also moves the line of those waiting for the item on. A proposed due date still open is simply dropped.
 	@Transactional
 	public Loan markReturned(Long loanId, Long ownerId) {
 		lock(loanId, ownerId);
 		Loan loan = asOwner(loanId, ownerId);
 		loan.markReturned(clock.instant());
 		loans.flush();
-		watches.itemReturned(loan.getItem().getId());
+		waiting.review(List.of(loan.getItem().getId()));
 		return loan;
 	}
 
@@ -346,6 +393,8 @@ public class LoanService {
 	// proposal back and made another one since.
 	@Transactional
 	public Loan acceptExtension(Long loanId, Long ownerId, LocalDate shownDueDate) {
+		lockPeople(loanId, ownerId);
+		lockWithOthers(loanId, ownerId);
 		Loan loan = answeredExtension(loanId, ownerId, shownDueDate);
 		// Nobody answered in time. Accepting now would only make the loan overdue from another day.
 		if (loan.isExtensionOpen() && loan.getExtensionDueDate().isBefore(dates.today())) {
@@ -356,6 +405,8 @@ public class LoanService {
 			requireFreeForExtension(loan, loan.getExtensionDueDate());
 		}
 		loan.acceptExtension();
+		loans.flush();
+		loan.setOthersInLine(waiting.thingTaken(loan));
 		events.publishEvent(new RequestEvent(loan.getId(), RequestEvent.Kind.EXTENSION_ACCEPTED));
 		return loan;
 	}
@@ -391,7 +442,7 @@ public class LoanService {
 		Loan loan = asBorrower(loanId, borrowerId);
 		loan.cancel(clock.instant());
 		loans.flush();
-		watches.itemReturned(loan.getItem().getId());
+		waiting.review(List.of(loan.getItem().getId()));
 		events.publishEvent(new RequestEvent(loan.getId(), RequestEvent.Kind.WITHDRAWN));
 		return loan;
 	}
@@ -632,14 +683,14 @@ public class LoanService {
 		return note;
 	}
 
-	private void requireValidDays(LocalDate from, LocalDate until) {
+	static Days validDays(LocalDate from, LocalDate until, LocalDate today) {
 		if (from == null || until == null) {
 			throw new LoanRuleException("loan.rule.bothDays");
 		}
-		LocalDate today = dates.today();
 		if (from.isBefore(today) || until.isBefore(from) || until.isAfter(today.plusDays(MAX_LOAN_DAYS))) {
 			throw new LoanRuleException("loan.rule.days");
 		}
+		return new Days(from, until);
 	}
 
 	private void requireValidDueDate(LocalDate dueDate) {
@@ -647,6 +698,17 @@ public class LoanService {
 		if (dueDate == null || dueDate.isBefore(today) || dueDate.isAfter(today.plusDays(MAX_LOAN_DAYS))) {
 			throw new LoanRuleException("loan.rule.dueDate");
 		}
+	}
+
+	// The same with all the open loans of its item, for whatever may close others: in the order in which
+	// deleting the item locks them.
+	private void lockWithOthers(Long loanId, Long ownerId) {
+		loans.findItemId(loanId, ownerId).ifPresent(itemId -> {
+			items.lockOpenLoans(itemId);
+			if (loans.findAndLock(loanId).isEmpty()) {
+				throw new LoanRuleException("loan.rule.gone");
+			}
+		});
 	}
 
 	// The loan's row, before anything of it is read. If it was theirs a moment ago and is gone now, the other

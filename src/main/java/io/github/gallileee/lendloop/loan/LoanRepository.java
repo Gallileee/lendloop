@@ -41,6 +41,51 @@ public interface LoanRepository extends JpaRepository<Loan, Long> {
 			and l.status = 'REQUESTED' and l.startDate is not null and l.dueDate < :day""")
 	List<Long> findPastRequest(Long itemId, Long borrowerId, LocalDate day);
 
+	// Everyone's open requests for one thing. Their rows are locked already (ItemRepository.lockOpenLoans); the
+	// lock here makes sure they are read as they are now.
+	@Lock(LockModeType.PESSIMISTIC_WRITE)
+	@Query("select l from Loan l where l.item.id = :itemId and l.status = 'REQUESTED' order by l.id")
+	List<Loan> findRequestsAndLock(Long itemId);
+
+	// Things with a request that someone else's loan or reservation is in the way of. Not one that is overdue.
+	@Query("""
+			select distinct r.item.id from Loan r, Loan t
+			where r.item.id = t.item.id and r.status = 'REQUESTED' and t.dueDate >= :today
+			and (t.borrower.id is null or t.borrower.id <> r.borrower.id)
+			and ((r.startDate is null and (t.status = 'ACTIVE' or (t.status = 'RESERVED' and t.startDate <= :today)))
+			or (r.startDate is not null and r.dueDate >= :today and r.startDate <= t.dueDate
+			and (t.status = 'ACTIVE' or (t.status = 'RESERVED' and r.dueDate >= t.startDate))))
+			order by r.item.id""")
+	List<Long> findItemIdsWithImpossibleRequests(LocalDate today);
+
+	// Of a thing that isn't lent any more. As Loan.decline does it.
+	@Modifying(flushAutomatically = true)
+	@Query("""
+			update Loan l set l.status = 'DECLINED', l.decidedAt = :now, l.openRequestItemId = null,
+			l.openRequestBorrowerId = null where l.item.id = :itemId and l.status = 'REQUESTED'""")
+	void declineRequests(Long itemId, Instant now);
+
+	// The recent ones.
+	@Query("select l from Loan l where l.item.id = :itemId and l.status = 'REQUESTED' and l.requestedAt > :since")
+	List<Loan> findRequestsSince(Long itemId, Instant since);
+
+	// Who still waits for an answer about it.
+	@Query("""
+			select distinct l.borrower.id from Loan l where l.item.id = :itemId and l.status = 'REQUESTED'
+			and (l.startDate is null or l.dueDate >= :today)""")
+	List<Long> findRequesterIds(Long itemId, LocalDate today);
+
+	// The rows of everything open that this person has on either side, in the usual order.
+	@Query(value = """
+			select id from loan where status in ('REQUESTED', 'RESERVED', 'ACTIVE')
+			and (borrower_id = :userId or item_id in (select id from item where owner_id = :userId))
+			order by id for update""", nativeQuery = true)
+	List<Long> lockOpenOf(Long userId);
+
+	// Things this person has asked for or reserved.
+	@Query("select l.item.id from Loan l where l.borrower.id = :borrowerId and l.status in ('REQUESTED', 'RESERVED')")
+	List<Long> findItemIdsOpenFor(Long borrowerId);
+
 	// Reservations that begin by the given day and that nobody was reminded of (Loan.pickupReminderDueOn).
 	@Query("""
 			select l from Loan l join fetch l.item i join fetch i.owner join fetch l.borrower

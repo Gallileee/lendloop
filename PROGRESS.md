@@ -1,5 +1,27 @@
 # Progress log
 
+## 2026-12-29: Milestone 3aq, nobody who asked is left in the dark
+
+When an owner gives a thing or some days of it to one person, the others who asked are told and go on a waiting list by themselves, and anyone can wait for a thing or days that are taken. Plan and decisions: `docs/plans/2026-12-29-waiting-list.md`.
+
+`return_watch` became `waiting` (V28), and existing entries go on waiting for "as soon as it's free". A request that can't be met closes with the new status `TAKEN` in the transaction that gave the thing away. Whatever frees days only publishes an event; `WaitingTurns` gives the turns after the commit, in the background, and looks through the lists every ten minutes and at every start.
+
+The new PostgreSQL tests found two deadlocks before anyone else could. A request that slipped in between "lock the open loans" and "lock the item" was locked in the wrong order; now requests for an owner's things and whatever gives them away follow each other by the owner's row (4,500 random steps by six threads: 6 deadlocks in 1,800 steps before, none after). And deleting an account while its request was moved to the list deadlocked in 9 of 10 runs; the deletion now locks the account's open requests first.
+
+An independent tester then found six more problems, all fixed with a test each:
+- Someone the mail server refused stayed "about to get a turn", so nobody outside the line could ever ask. A failed email is now recorded, and whoever has one blocks nobody.
+- Leaving a group during a request or an approval left an entry behind that blocked the thing and still showed it to the person. People are locked before their membership ends, and such an entry counts for nothing.
+- Leaving while the owner lent the thing deadlocked, with an error page. One lock order for everything, and a page that says to try again if it ever happens.
+- Requests for a thing that is no longer lent stayed open, and requests that were impossible before the upgrade did too.
+- An approval with 299 other requests took 11 seconds, because each closed request flushed and read the whole line again. Now 0.2 s.
+- A server that stopped between claiming and sending the email about a turn never sent it.
+
+The second round (16,769 random actions through two instances, no overlap and no deadlock) found two small gaps, also fixed: a turn that ended while its email was being sent, and a request made at the moment a thing stops being lent.
+
+Verified: `./mvnw verify` on Java 17: 849 tests, 0 failures, 0 skipped (Docker was running). Nine mutants of the line, turns, locks and emails all fail a test. The jar in demo mode with a scripted Edge at 375 and 1200 px in both languages: no overflow, no missing texts, no console errors; asking for taken days, waiting for them, and asking when it's the turn by keyboard, and the email about the turn in the log.
+
+Not done: the length of a turn per thing, showing the place in line. Not verified: a server that really sleeps (Render); the tests set the times back instead.
+
 ## 2026-12-28: Milestone 3ap, reserving a thing for certain days
 
 "Can I have the tent from 10 to 20 July?" A request can be for days, and the owner's yes makes it a reservation. Plan and decisions: `docs/plans/2026-12-28-reservations.md`.

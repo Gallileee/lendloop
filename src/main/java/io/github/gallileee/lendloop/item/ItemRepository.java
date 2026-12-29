@@ -7,7 +7,6 @@ import java.util.Optional;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.JpaSpecificationExecutor;
 import org.springframework.data.jpa.repository.Lock;
-import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 
 public interface ItemRepository extends JpaRepository<Item, Long>, JpaSpecificationExecutor<Item> {
@@ -28,18 +27,24 @@ public interface ItemRepository extends JpaRepository<Item, Long>, JpaSpecificat
 	@Query("select i from Item i where i.id = :id")
 	Optional<Item> findAndLock(Long id);
 
-	// "Tell me when it's back" entries for an item that isn't lent any more. The flush writes the
-	// item first, which takes its lock: ReturnWatches.watch then sees the change, or its new entry
-	// is seen here.
-	@Modifying(flushAutomatically = true)
-	@Query("delete from ReturnWatch w where w.item.id = :itemId")
-	void deleteReturnWatches(Long itemId);
-
 	@Query("select count(l) > 0 from Loan l where l.item.id = :itemId and l.status = 'ACTIVE'")
 	boolean isLentOut(Long itemId);
 
 	@Query("select count(l) > 0 from Loan l where l.item.id = :itemId and l.status = 'RESERVED' and l.dueDate >= :today")
 	boolean isReserved(Long itemId, LocalDate today);
+
+	// As it is now, also when the item was loaded before its row was locked.
+	@Query("select i.available from Item i where i.id = :id")
+	Optional<Boolean> findAvailable(Long id);
+
+	@Query("select i.owner.id from Item i where i.id = :id")
+	Optional<Long> findOwnerId(Long id);
+
+	// The rows of a person's things and of those they wait for, in the usual order.
+	@Query(value = """
+			select id from item where owner_id = :userId or id in (select item_id from waiting where user_id = :userId)
+			order by id for update""", nativeQuery = true)
+	List<Long> lockOf(Long userId);
 
 	// Only their rows: as entities they would be in the way of deleting their item.
 	@Query(value = """
