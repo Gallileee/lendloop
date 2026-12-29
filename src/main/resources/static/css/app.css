@@ -357,6 +357,9 @@ a.status { text-decoration: none; }
 .item-actions .status { align-self: center; }
 /* A status next to a button: centred on the button, not on the whole card. */
 .item-actions:has(.status + form) { align-self: flex-start; }
+/* With the form next to it open, "the middle" is far down. */
+.item-actions:has(> .ask[open]) .status { align-self: flex-start; margin-top: 8px; }
+.wait-offer { margin-bottom: 24px; }
 
 @media (max-width: 560px) {
   .filter { grid-template-columns: minmax(0, 1fr); }

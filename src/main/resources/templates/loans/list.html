@@ -112,6 +112,7 @@
               Until 30 Dec 2026, 18:00 nobody else can ask before you. Alex decides.</p>
             <p th:if="${w.fromRequest and !e.free and !e.behind}" class="hint" th:text="#{waiting.taken.hint}">
               Someone else got it, so your request can't be met. You are in line instead.</p>
+            <p th:if="${e.overdue}" class="hint" th:text="#{waiting.overdue.hint}">It should be back by now.</p>
             <p th:if="${e.behind}" class="hint" th:text="#{waiting.behind.hint}">It is free, but someone waited longer.</p>
             <p th:unless="${#lists.isEmpty(e.free())}" class="hint"><th:block th:text="#{waiting.freeDays}">Free days nearby:</th:block>
               <th:block th:each="d,at : ${e.free()}"><th:block th:text="${d.until == lastDay} ? #{waiting.freeFrom(${@dates.local(d.from)})}
@@ -126,7 +127,7 @@
             <form th:if="${other != null and !e.asked}" th:action="@{/loans/waiting/{id}/ask(id=${w.id})}" method="post">
               <input type="hidden" name="from" th:value="${e.other.from}">
               <input type="hidden" name="until" th:value="${e.other.until}">
-              <button type="submit" class="button" th:attr="aria-label=|#{waiting.askOther(${other})}: ${w.item.name}|"
+              <button type="submit" class="button button-secondary" th:attr="aria-label=|#{waiting.askOther(${other})}: ${w.item.name}|"
                       th:text="#{waiting.askOther(${other})}">Ask for 21 Jul 2027 – 31 Jul 2027 instead</button>
             </form>
             <form th:action="@{/loans/waiting/{id}/stop(id=${w.id})}" method="post">

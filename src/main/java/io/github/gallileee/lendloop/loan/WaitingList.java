@@ -104,7 +104,9 @@ public class WaitingList implements ItemGoneListener {
 	// One entry as its person sees it on the Loans page. `free`: the days near theirs that nobody has;
 	// `other`: as many days as they wanted, the nearest that are free, or null. `asked`: they have another
 	// open request for the thing, and only one is possible. `behind`: it is free, but someone waited longer.
-	public record Entry(Waiting waiting, State state, List<Days> free, Days other, boolean asked, boolean behind) {
+	// `overdue`: it should be back already, so nobody knows which days are free next.
+	public record Entry(Waiting waiting, State state, List<Days> free, Days other, boolean asked, boolean behind,
+			boolean overdue) {
 
 		public boolean isTurn() {
 			return state == State.TURN;
@@ -241,10 +243,13 @@ public class WaitingList implements ItemGoneListener {
 				: w.hasTurn(clock.instant()) ? State.TURN
 				: othersFirst(line, taking, userId, w.wanted(today)) ? State.WAITING : State.FREE;
 		if (state != State.WAITING) {
-			return new Entry(w, state, List.of(), null, asked, false);
+			return new Entry(w, state, List.of(), null, asked, false, false);
+		}
+		if (!w.isForDays() && taking.stream().anyMatch(l -> l.isOverdueOn(today))) {
+			return new Entry(w, state, List.of(), null, asked, false, true);
 		}
 		List<Days> left = left(taking, line, userId);
-		return new Entry(w, state, Days.around(left, w.wanted(today), FREE_DAYS_SHOWN), other(w, left), asked, free);
+		return new Entry(w, state, Days.around(left, w.wanted(today), FREE_DAYS_SHOWN), other(w, left), asked, free, false);
 	}
 
 	// The days nobody has, and that nobody else is first in line for.

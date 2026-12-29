@@ -210,6 +210,14 @@ class WaitingListTests extends LoanFriends {
 		assertThat(entries()).isZero();
 	}
 
+	@Test
+	void nobodyIsOfferedDaysOfAThingThatIsOverdue() throws Exception {
+		join(kim);
+		assertThat(page(kim, "/loans")).contains("Free days nearby", " instead<");
+		jdbc.update("update loan set due_date = ? where id = ?", in(-3), loanId);
+		assertThat(page(kim, "/loans")).contains("Nobody knows when it will be free").doesNotContain("Free days nearby", " instead<");
+	}
+
 	// Turns.
 
 	@Test
@@ -218,7 +226,7 @@ class WaitingListTests extends LoanFriends {
 		join(kim);
 		send(lee, "/loans/waiting", "itemId", catan.getId());
 		assertThat(entries()).as("asking twice is one entry").isEqualTo(2);
-		assertThat(page(kim, "/groups/" + flat.getId())).contains("We&#39;ll tell you when it&#39;s your turn");
+		assertThat(page(kim, "/groups/" + flat.getId())).contains("You&#39;re in line");
 
 		giveBack();
 		Sent mail = mails(1).get(0);
