@@ -1,6 +1,7 @@
 package io.github.gallileee.lendloop.loan;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.awaitility.Awaitility.await;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.doNothing;
 import static org.mockito.Mockito.doThrow;
@@ -345,6 +346,8 @@ class WaitingListTests extends LoanFriends {
 		send(sam, "/loans", "itemId", catan.getId()).andExpect(flash().attributeExists("error"));
 		turns.moveAllOn();
 		told("lee");
+		// Sam's attempt moves the line in the background too; what it writes down after the email must not come later.
+		await().until(() -> jdbc.queryForObject("select count(*) from waiting where user_id = ? and told_at is not null", Long.class, lee.getId()) == 1);
 		// It stopped again after giving the turn, before the email, and slept through the whole of it.
 		jdbc.update("update waiting set told_at = null, turn_until = ? where user_id = ?", Timestamp.from(Instant.now().minusSeconds(5)), lee.getId());
 		turns.moveAllOn();
