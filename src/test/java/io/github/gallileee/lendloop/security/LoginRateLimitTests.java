@@ -99,7 +99,7 @@ class LoginRateLimitTests extends WebTest {
 	void aLoginWithoutACsrfTokenIsStillRejectedFirstAndNotCounted() throws Exception {
 		for (int i = 0; i < 6; i++) {
 			mvc.perform(post("/login").param("email", "kim@example.com").param("password", "x"))
-				.andExpect(status().isForbidden());
+				.andExpect(redirectedUrl("/login?expired"));
 		}
 
 		login("kim@example.com", PASSWORD, "127.0.0.1").andExpect(authenticated());

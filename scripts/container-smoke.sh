@@ -36,7 +36,7 @@ docker network create "$net" > /dev/null
 docker run -d --name lendloop-db --network "$net" -e POSTGRES_DB=lendloop -e POSTGRES_USER=lendloop \
 	-e POSTGRES_PASSWORD=smoke postgres:18-alpine > /dev/null
 docker run -d --name lendloop-mail --network "$net" -p 127.0.0.1:8025:8025 axllent/mailpit:v1.33 > /dev/null
-docker run -d --name lendloop-app --network "$net" -p 127.0.0.1:8080:8080 \
+docker run -d --name lendloop-app --network "$net" -p 127.0.0.1:8080:8080 --memory 512m \
 	-e SPRING_DATASOURCE_URL=jdbc:postgresql://lendloop-db:5432/lendloop \
 	-e SPRING_DATASOURCE_USERNAME=lendloop -e SPRING_DATASOURCE_PASSWORD=smoke \
 	-e SPRING_MAIL_HOST=lendloop-mail -e SPRING_MAIL_PORT=1025 \

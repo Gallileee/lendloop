@@ -5,6 +5,7 @@
   <header th:replace="~{fragments :: topbar}"></header>
   <main class="narrow">
     <h1 th:text="#{register.title}">Create an account</h1>
+    <p th:if="${param.expired}" class="notice" role="status" th:text="#{form.expired}">The page was open for too long. Please fill it in again.</p>
 
     <form th:action="@{/register}" th:object="${form}" method="post" class="card form" novalidate>
       <label><th:block th:text="#{register.email}">Email</th:block>

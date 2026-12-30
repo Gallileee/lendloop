@@ -46,6 +46,18 @@
       <a href="?lang=cs" hreflang="cs" lang="cs"
          th:attr="aria-current=${#locale.language == 'cs'} ? 'true' : null">Čeština</a>
     </nav>
+    <!-- A slow answer invites a second press, which would send the form twice. After a while it may be sent again. -->
+    <script>
+      document.addEventListener('submit', (event) => {
+        const form = event.target
+        if (event.defaultPrevented || form.method !== 'post') return
+        if (form.hasAttribute('aria-busy')) return event.preventDefault()
+        form.setAttribute('aria-busy', 'true')
+        setTimeout(() => form.removeAttribute('aria-busy'), 10000)
+      })
+      window.addEventListener('pageshow', () =>
+        document.querySelectorAll('form[aria-busy]').forEach((form) => form.removeAttribute('aria-busy')))
+    </script>
   </footer>
 
   <!-- A loan's due date, with an "overdue" warning in words, not only in colour. -->

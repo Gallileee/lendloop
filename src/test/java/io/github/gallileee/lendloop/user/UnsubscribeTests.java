@@ -5,6 +5,7 @@ import static org.hamcrest.Matchers.containsString;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.redirectedUrl;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import io.github.gallileee.lendloop.WebTest;
@@ -114,6 +115,6 @@ class UnsubscribeTests extends WebTest {
 	@Test
 	void otherPostsStillNeedACsrfToken() throws Exception {
 		// The CSRF exception is only for /unsubscribe.
-		mvc.perform(post("/register").param("email", "x@example.com")).andExpect(status().isForbidden());
+		mvc.perform(post("/register").param("email", "x@example.com")).andExpect(redirectedUrl("/register?expired"));
 	}
 }

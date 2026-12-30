@@ -37,6 +37,10 @@ services:
         sync: false
       - key: OPENLIBRARY_USER_AGENT
         sync: false
+      # How often waiting lists are looked through when nobody does anything: once an hour, so that a free database
+      # can sleep in between (docs/DEPLOY.md).
+      - key: WAITING_CRON
+        value: "0 0 * * * *"
       # A random 256-bit value made by Render once; keep it, or links in sent emails stop working.
       - key: UNSUBSCRIBE_SECRET
         generateValue: true
