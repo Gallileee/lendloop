@@ -10,6 +10,8 @@ Lendloop runs at https://lendloop-3fxp.onrender.com (Render and Neon in Frankfur
 
 An idle app lets the database sleep now: no connections kept, waiting lists once an hour.
 
+A free monitor asks for the icon every 5 minutes, so the app doesn't sleep while the database does. A whole loan between two people (sign-up, emails, invite, request, answer, return) was played in a browser on a local container of this version with PostgreSQL 18; on the live site only the sign-up and its email were tried.
+
 ## 2026-12-29: Milestone 3aq, nobody who asked is left in the dark
 
 When an owner gives a thing or some days of it to one person, the others who asked are told and go on a waiting list by themselves, and anyone can wait for a thing or days that are taken. Plan and decisions: `docs/plans/2026-12-29-waiting-list.md`.

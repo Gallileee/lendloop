@@ -2,7 +2,7 @@
 
 A shared lending library for a group of friends, flatmates or a dorm: everyone lists the things they're happy to lend (books, tools, board games, a tent), friends ask to borrow them, and both sides can see who has what and when it's due back.
 
-**[Try it](https://lendloop-3fxp.onrender.com)**: it runs on free hosting that falls asleep, so the first page can take a minute or more.
+**[Try it](https://lendloop-3fxp.onrender.com)**. It is on free hosting; if nobody has kept it awake, the first page takes a minute and a half.
 
 ## Why
 

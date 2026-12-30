@@ -72,10 +72,12 @@ addresses, set `SERVER_TOMCAT_REMOTEIP_INTERNAL_PROXIES` to a regular expression
 - **The instance sleeps** after 15 minutes without traffic, and the first request after that waits for
   the whole start. On a tenth of a processor that was over three minutes; the image now brings a cache of
   loaded classes (see the Dockerfile), which made it 2.6 times shorter in a container limited the same way
-  (132 s to 51 s). Sessions are in memory, so everybody has to log in again. The daily jobs (reminders at 08:00 and the unconfirmed-account cleanup at 03:30,
+  (132 s to 51 s); on Render itself about 200 s became 88 s. Sessions are in memory, so everybody has to log in again. The daily jobs (reminders at 08:00 and the unconfirmed-account cleanup at 03:30,
   server time = UTC in the image) only run if the app is awake at that moment, so on a sleeping
-  instance reminders can be skipped. A paid instance, or a scheduled request shortly before 08:00,
-  avoids that.
+  instance reminders can be skipped. A paid instance avoids that, and so does a free monitor
+  that asks for `/favicon.svg` every 5 minutes (tried with [UptimeRobot](https://uptimerobot.com) on 2026-12-30:
+  after 22 minutes with no other visitor the app answered in 0.1 s). The icon needs neither a session nor the
+  database, so the database still sleeps. Render's 750 free hours a month are enough for one such service.
 - **The database sleeps too.** Neon's free plan counts the hours it is awake, so an idle app closes its connections
   (`application-prod.properties`) and looks through the waiting lists only once an hour (`WAITING_CRON` in
   `render.yaml`; the default is every 10 minutes). A turn that has ended is passed on up to an hour later.
