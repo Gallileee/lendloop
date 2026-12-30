@@ -1,5 +1,15 @@
 # Progress log
 
+## 2026-12-30: live, and what the first person ran into
+
+Lendloop runs at https://lendloop-3fxp.onrender.com (Render and Neon in Frankfurt, emails through Brevo on port 2525, all free). The first sign-up there found three things no test had:
+
+- **"Log in" pressed twice ended on "Something went wrong"**, although the first press had logged in: it changed the CSRF token, so the second one was refused. `StaleFormHandler` takes whoever is logged in to their things. A form can't be sent twice within 10 seconds either (a script in the footer).
+- **A form open while the server slept** was refused with the same page. It is still refused, but shown again with a sentence that nothing was sent. What was typed is gone.
+- **The start took over three minutes.** The image is made with a cache of loaded and linked classes (AOT cache of Java 25), and uses only the fast compiler: 132 s to 51 s in a container with a tenth of a processor and PostgreSQL 18. With the default settings of the cache the app didn't start at all with 512 MB, so `AOTClassLinking` is off, and the smoke test on CI gives the app 512 MB too.
+
+An idle app lets the database sleep now: no connections kept, waiting lists once an hour.
+
 ## 2026-12-29: Milestone 3aq, nobody who asked is left in the dark
 
 When an owner gives a thing or some days of it to one person, the others who asked are told and go on a waiting list by themselves, and anyone can wait for a thing or days that are taken. Plan and decisions: `docs/plans/2026-12-29-waiting-list.md`.

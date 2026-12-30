@@ -78,7 +78,7 @@ class RegistrationTests extends WebTest {
 
 	@Test
 	void formsWithoutACsrfTokenAreRefused() throws Exception {
-		mvc.perform(post("/register").param("email", "x@example.com")).andExpect(status().isForbidden());
+		mvc.perform(post("/register").param("email", "x@example.com")).andExpect(redirectedUrl("/register?expired"));
 	}
 
 	@Test

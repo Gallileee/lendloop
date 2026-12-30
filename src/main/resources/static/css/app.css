@@ -138,6 +138,7 @@ input:focus-visible, select:focus-visible, textarea:focus-visible, .button:focus
   cursor: pointer;
 }
 
+form[aria-busy] .button { opacity: 0.6; cursor: progress; }
 .button-secondary { background: transparent; color: var(--text); border-color: var(--border); }
 .button-danger { background: transparent; color: var(--danger); border-color: var(--border); }
 

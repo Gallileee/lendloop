@@ -245,7 +245,7 @@ class PasswordResetTests extends WebTest {
 
 	@Test
 	void askingForALinkNeedsACsrfToken() throws Exception {
-		mvc.perform(post("/forgot-password").param("email", "kim@example.com")).andExpect(status().isForbidden());
+		mvc.perform(post("/forgot-password").param("email", "kim@example.com")).andExpect(redirectedUrl("/forgot-password?expired"));
 		verify(mailer, never()).send(anyString(), anyString(), anyString(), any());
 	}
 }
