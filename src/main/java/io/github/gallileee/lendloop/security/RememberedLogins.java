@@ -65,7 +65,7 @@ public class RememberedLogins implements RememberMeServices, LogoutHandler {
 	@Override
 	@Transactional(readOnly = true)
 	public Authentication autoLogin(HttpServletRequest request, HttpServletResponse response) {
-		if (WebUtils.getCookie(request, cookieName) == null) {
+		if (!isCookieIn(request)) {
 			return null;
 		}
 		Optional<RememberedLogin> login = find(request).filter(found -> found.isValidAt(clock.instant()));
@@ -103,7 +103,8 @@ public class RememberedLogins implements RememberMeServices, LogoutHandler {
 	}
 
 	// After the account ended its sessions, for the browser that did it: if it was remembered it stays so, under
-	// a new key and no longer than before. The old key may be why they did it.
+	// a new key and no longer than before. The old key may be why they did it. Only for changes that end sessions:
+	// the new key gets the account's newest session version, which would bring a device back that was just ended.
 	@Transactional
 	public void replace(AppUser user, HttpServletRequest request, HttpServletResponse response) {
 		find(request).filter(login -> login.getUser().getId().equals(user.getId()))
@@ -111,6 +112,11 @@ public class RememberedLogins implements RememberMeServices, LogoutHandler {
 			// Pressed twice: only the first one finds the old key.
 			.filter(login -> logins.deleteByTokenHash(login.getTokenHash()) == 1)
 			.ifPresent(login -> remember(login.getUser(), user.getSessionVersion(), login.getExpiresAt(), response));
+	}
+
+	// SameSite keeps the cookie out of requests another site makes.
+	boolean isCookieIn(HttpServletRequest request) {
+		return WebUtils.getCookie(request, cookieName) != null;
 	}
 
 	private Optional<RememberedLogin> find(HttpServletRequest request) {
@@ -131,7 +137,7 @@ public class RememberedLogins implements RememberMeServices, LogoutHandler {
 
 	private void forget(HttpServletRequest request, HttpServletResponse response) {
 		keyIn(request).ifPresent(key -> logins.deleteByTokenHash(OneTimeTokens.hash(key)));
-		if (WebUtils.getCookie(request, cookieName) != null) {
+		if (isCookieIn(request)) {
 			removeCookie(response);
 		}
 	}

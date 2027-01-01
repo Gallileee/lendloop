@@ -251,6 +251,40 @@ class RememberedLoginTests extends WebTest {
 	}
 
 	@Test
+	void loggingOutWorksInATabFromBeforeTheLastLogin() throws Exception {
+		Browser laptop = remembered();
+		String oldTab = laptop.tokenOn("/items");
+		laptop.submit("/logout", laptop.tokenOn("/items"));
+		laptop.logIn("kim@example.com", PASSWORD, true);
+
+		assertThat(laptop.submit("/logout", oldTab)).isEqualTo("/login?logout");
+		assertThat(laptop.key()).isNull();
+		assertThat(laptop.isLoggedIn()).isFalse();
+	}
+
+	@Test
+	void loggingInAgainIsRememberedToo() throws Exception {
+		Browser laptop = remembered();
+		String firstKey = laptop.key();
+		laptop.logIn("kim@example.com", PASSWORD, true);
+		laptop.serverRestarts();
+		assertThat(laptop.isLoggedIn()).isTrue();
+		assertThat(withKey(firstKey).isLoggedIn()).isFalse();
+		assertThat(rows()).isEqualTo(1);
+	}
+
+	// A new key has the account's newest session version, so only what ends sessions may give one. Otherwise
+	// saving a name on a lost phone could undo a "log out everywhere else" that happened at the same moment.
+	@Test
+	void aNewNameGivesNoNewKey() throws Exception {
+		Browser laptop = remembered();
+		String key = laptop.key();
+		assertThat(laptop.submit("/settings", laptop.tokenOn("/settings"), "displayName", "Kimberly"))
+			.isEqualTo("/settings");
+		assertThat(laptop.key()).isEqualTo(key);
+	}
+
+	@Test
 	void itEndsAfterThirtyDays() throws Exception {
 		Browser laptop = remembered();
 		jdbc.update("update remembered_login set expires_at = ?", Timestamp.from(Instant.now().minusSeconds(1)));

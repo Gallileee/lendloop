@@ -96,7 +96,7 @@ class EmailChangeController {
 			redirect.addFlashAttribute("emailChanged", true);
 			// Every session of the account was ended; this one may stay if it is the same user.
 			if (me != null && me.id().equals(confirmation.user().getId())) {
-				currentSession.refreshWithNewId(confirmation.user(), request, response);
+				currentSession.keepWithNewId(confirmation.user(), request, response);
 				return "redirect:/settings";
 			}
 			return "redirect:/login";

@@ -44,7 +44,7 @@ class AccountSecurityController {
 					form.getNewPassword(), request.getRemoteAddr());
 			switch (change.result()) {
 				case CHANGED -> {
-					currentSession.refreshWithNewId(change.user(), request, response);
+					currentSession.keepWithNewId(change.user(), request, response);
 					redirect.addFlashAttribute("passwordChanged", true);
 					return "redirect:/settings";
 				}
@@ -63,7 +63,7 @@ class AccountSecurityController {
 	@PostMapping("/settings/sessions")
 	String endOtherSessions(@AuthenticationPrincipal AppUserDetails me, HttpServletRequest request,
 			HttpServletResponse response, RedirectAttributes redirect) {
-		currentSession.refresh(accounts.endOtherSessions(me.id()), request, response);
+		currentSession.keep(accounts.endOtherSessions(me.id()), request, response);
 		redirect.addFlashAttribute("sessionsEnded", true);
 		return "redirect:/settings";
 	}
