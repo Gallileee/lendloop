@@ -47,6 +47,10 @@ class RememberedLogin {
 		return user;
 	}
 
+	String getTokenHash() {
+		return tokenHash;
+	}
+
 	Instant getExpiresAt() {
 		return expiresAt;
 	}

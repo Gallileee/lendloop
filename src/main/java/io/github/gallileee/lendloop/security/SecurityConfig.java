@@ -70,12 +70,19 @@ public class SecurityConfig {
 	}
 
 	// The CSRF token is in a cookie, not in the session, so a form that was open while the server restarted can
-	// still be sent. Pages still get it masked anew each time.
+	// still be sent. Pages still get it masked anew each time. It lasts as long as a remembered login: tabs the
+	// browser restores would otherwise each get a token of their own, and only the last one would work.
 	private static CookieCsrfTokenRepository csrfCookie(boolean secure) {
 		CookieCsrfTokenRepository tokens = new CookieCsrfTokenRepository();
 		tokens.setCookieName(RememberedLogins.cookieName("lendloop-csrf", secure));
 		tokens.setCookiePath("/");
-		tokens.setCookieCustomizer(cookie -> cookie.secure(secure).sameSite("Lax"));
+		tokens.setCookieCustomizer(cookie -> {
+			cookie.secure(secure).sameSite("Lax");
+			boolean removing = cookie.build().getValue().isEmpty();
+			if (!removing) {
+				cookie.maxAge(RememberedLogins.VALIDITY);
+			}
+		});
 		return tokens;
 	}
 

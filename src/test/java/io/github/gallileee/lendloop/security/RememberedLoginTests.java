@@ -95,6 +95,12 @@ class RememberedLoginTests extends WebTest {
 			session = null;
 		}
 
+		// Cookies without an age go; the server keeps running, but the session's cookie is one of them.
+		void browserRestarts() {
+			session = null;
+			cookies.values().removeIf(cookie -> cookie.getMaxAge() < 0);
+		}
+
 		boolean isLoggedIn() throws Exception {
 			return open("/items").getStatus() == 200;
 		}
@@ -187,6 +193,18 @@ class RememberedLoginTests extends WebTest {
 		assertThat(laptop.submit("/groups", firstTab, "name", "Flat 4B")).startsWith("/groups/");
 		assertThat(laptop.submit("/groups", secondTab, "name", "Climbing")).startsWith("/groups/");
 		assertThat(jdbc.queryForObject("select count(*) from app_group", Integer.class)).isEqualTo(2);
+	}
+
+	@Test
+	void tabsRestoredByTheBrowserCanStillSendTheirForms() throws Exception {
+		Browser laptop = remembered();
+		String restoredTab = laptop.tokenOn("/groups");
+		laptop.browserRestarts();
+		assertThat(laptop.isLoggedIn()).isTrue();
+		assertThat(laptop.submit("/groups", restoredTab, "name", "Flat 4B")).startsWith("/groups/");
+
+		laptop.submit("/logout", laptop.tokenOn("/items"));
+		assertThat(laptop.cookies).as("nothing is left after logging out").isEmpty();
 	}
 
 	@Test

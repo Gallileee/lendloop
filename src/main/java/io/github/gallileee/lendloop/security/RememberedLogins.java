@@ -68,7 +68,7 @@ public class RememberedLogins implements RememberMeServices, LogoutHandler {
 		if (WebUtils.getCookie(request, cookieName) == null) {
 			return null;
 		}
-		Optional<RememberedLogin> login = find(request);
+		Optional<RememberedLogin> login = find(request).filter(found -> found.isValidAt(clock.instant()));
 		if (login.isEmpty()) {
 			removeCookie(response);
 			return null;
@@ -106,18 +106,15 @@ public class RememberedLogins implements RememberMeServices, LogoutHandler {
 	// a new key and no longer than before. The old key may be why they did it.
 	@Transactional
 	public void replace(AppUser user, HttpServletRequest request, HttpServletResponse response) {
-		keyIn(request).flatMap(key -> logins.findByTokenHash(OneTimeTokens.hash(key)))
-			.filter(login -> login.getUser().getId().equals(user.getId()))
+		find(request).filter(login -> login.getUser().getId().equals(user.getId()))
 			.filter(login -> clock.instant().isBefore(login.getExpiresAt()))
-			.ifPresent(login -> {
-				logins.delete(login);
-				remember(login.getUser(), user.getSessionVersion(), login.getExpiresAt(), response);
-			});
+			// Pressed twice: only the first one finds the old key.
+			.filter(login -> logins.deleteByTokenHash(login.getTokenHash()) == 1)
+			.ifPresent(login -> remember(login.getUser(), user.getSessionVersion(), login.getExpiresAt(), response));
 	}
 
 	private Optional<RememberedLogin> find(HttpServletRequest request) {
-		return keyIn(request).flatMap(key -> logins.findByTokenHash(OneTimeTokens.hash(key)))
-			.filter(login -> login.isValidAt(clock.instant()));
+		return keyIn(request).flatMap(key -> logins.findByTokenHash(OneTimeTokens.hash(key)));
 	}
 
 	private Optional<String> keyIn(HttpServletRequest request) {
