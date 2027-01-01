@@ -308,6 +308,7 @@ class RememberedLoginTests extends WebTest {
 		laptop.submit("/settings/sessions", laptop.tokenOn("/settings"));
 		assertThat(Duration.ofSeconds(laptop.cookies.get(REMEMBER).getMaxAge())).as("no longer than before")
 			.isLessThanOrEqualTo(Duration.ofDays(7));
+		assertThat(rows()).as("the phone's and the laptop's new one, the old one is gone").isEqualTo(2);
 		laptop.serverRestarts();
 		phone.serverRestarts();
 

@@ -1,5 +1,20 @@
 # Progress log
 
+## 2027-01-01: Milestone 3ar, a restart logs nobody out
+
+Sessions are in the server's memory, so on the live instance every deploy logged everyone out and refused the form they were filling in. *Keep me logged in on this device* now lasts 30 days, and a form opened before a restart is saved after it. Plan and decisions: `docs/plans/2027-01-01-stay-logged-in.md`.
+
+Found while reviewing it, each with a test that failed first:
+- The CSRF cookie ended with the browser while the login didn't, so of several restored tabs only the last could send its form.
+- *Log out* in a tab from before the last login answered with an error page and left the device remembered.
+- Saving a name gave the browser a new key with the newest session version. On a lost phone, at the moment of *Log out everywhere else*, that would have undone it.
+
+For tests: `csrf()` from spring-security-test replaces the app's token store with a session-based one for as long as the application context lives. `RememberedLoginTests` has its own context and reads the tokens from the pages.
+
+Verified: `./mvnw test` on Java 17: 872 tests, 0 failures, 0 skipped (Docker was running). Nine mutants of the rules, cookies and keys: eight killed at first, the ninth (the replaced key's row stays behind) since an assertion was added. The jar in Edge at 375 and 1440 px: ticked by keyboard, two tabs with typed forms, the server stopped and started, both saved, log out; no overflow in English and Czech. The built image with PostgreSQL 18: remembered over `docker restart`.
+
+Not done: a list of remembered devices. *Log out* in an old tab of a browser that isn't remembered still shows the error page, as before. Not verified: the live instance, which gets this with the next deploy; everyone has to log in once more then.
+
 ## 2026-12-30: live, and what the first person ran into
 
 Lendloop runs at https://lendloop-3fxp.onrender.com (Render and Neon in Frankfurt, emails through Brevo on port 2525, all free). The first sign-up there found three things no test had:
@@ -1247,6 +1262,7 @@ Not verified locally: the PostgreSQL test (needs Docker). CI runs it.
 
 ## Next steps (in order)
 
-1. A live instance: the owner creates the Render, Neon and mail accounts (an SMTP provider, or Resend with a verified domain and an API key for `MAIL_TRANSPORT=http`) and follows docs/DEPLOY.md; then check the sign-up email (try SMTP port 2525 first; if it times out, switch to `http`) and the client IP in the login-limit log. If reminders get skipped while asleep: a scheduled wake-up request.
-2. Request emails: if owners use the daily email, maybe let them choose its hour, or offer the same for the borrower's answers.
-3. Search: typo results next to real matches as a lower SearchRank tier, if a check with real group data shows they don't flood short searches.
+1. Remembered devices on Settings, each with a button to log it out.
+2. A live instance: the owner creates the Render, Neon and mail accounts (an SMTP provider, or Resend with a verified domain and an API key for `MAIL_TRANSPORT=http`) and follows docs/DEPLOY.md; then check the sign-up email (try SMTP port 2525 first; if it times out, switch to `http`) and the client IP in the login-limit log. If reminders get skipped while asleep: a scheduled wake-up request.
+3. Request emails: if owners use the daily email, maybe let them choose its hour, or offer the same for the borrower's answers.
+4. Search: typo results next to real matches as a lower SearchRank tier, if a check with real group data shows they don't flood short searches.

@@ -19,16 +19,18 @@ the browser, and a form opened before a restart can still be sent after it.
   `remembered_login`: user, hash, session version, expiry.
 - **The row has the account's `session_version`,** so everything that ends sessions today (password change, reset, new
   email, *Log out everywhere else*) ends remembered logins too, and so will whatever is added later.
-  The browser that made the change gets a new key with the same expiry.
+  The browser that made the change gets a new key with the same expiry. Nothing else gives a new key: it carries the
+  newest session version, so a name saved on a lost phone at the wrong moment would bring that phone back.
 - **The key doesn't change on each use.** Changing it would detect some thefts, but tabs opening together after a
   restart would log people out. It ends after 30 days from the login, not from the last visit.
 - **The CSRF token moves from the session to a cookie** (`CookieCsrfTokenRepository`), otherwise the person is back but
-  their form is refused. The token in pages is still masked anew each time. In production both cookies have the
-  `__Host-` prefix, so a neighbouring subdomain can't plant one, which is the known weak spot of this method.
+  their form is refused. It is kept as long as a remembered login, for tabs the browser restores. The token in
+  pages is still masked anew each time. In production both cookies have the `__Host-` prefix, so a neighbouring
+  subdomain can't plant one, which is the known weak spot of this method.
 - **Coming back from the cookie doesn't change the CSRF token.** Spring changes it at every login; here it would make
   the first tab break the others. The session id still changes.
-- **Logging out always works.** If the token of the *Log out* button is stale, the remembered login is forgotten
-  anyway. The cookie is `SameSite=Lax`, so another site can't send that request with it.
+- **A remembered browser can always be logged out.** If the token of the *Log out* button is stale, in an old tab for
+  example, the person is logged out anyway. The cookie is `SameSite=Lax`, so another site can't send that request with it.
 - **Off unless ticked,** because people use shared computers. The demo's buttons don't remember anyone.
 
 Out of scope: a list of remembered devices, a different length.
