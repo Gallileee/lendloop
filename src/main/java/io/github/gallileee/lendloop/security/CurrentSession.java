@@ -17,9 +17,13 @@ public class CurrentSession {
 
 	private final SecurityContextHolderStrategy contextHolder = SecurityContextHolder.getContextHolderStrategy();
 	private final SecurityContextRepository contextRepository = new HttpSessionSecurityContextRepository();
+	private final RememberedLogins rememberedLogins;
 
-	// After a name change, so the top bar shows the new name at once; after a password change or
-	// "log out everywhere", so this session carries the new session version and stays logged in.
+	public CurrentSession(RememberedLogins rememberedLogins) {
+		this.rememberedLogins = rememberedLogins;
+	}
+
+	// After a name change, so the top bar shows the new name at once.
 	// Since Spring Security 6 a changed context is not saved to the session automatically, hence
 	// saveContext.
 	public void refresh(AppUser user, HttpServletRequest request, HttpServletResponse response) {
@@ -31,12 +35,19 @@ public class CurrentSession {
 		contextRepository.saveContext(context, request, response);
 	}
 
-	// Like refresh, under a new session id: after the password changes, an id someone may have
+	// After "log out everywhere": this session carries the new session version and stays logged in, and a
+	// remembered browser stays remembered. Not after other changes (RememberedLogins.replace).
+	public void keep(AppUser user, HttpServletRequest request, HttpServletResponse response) {
+		refresh(user, request, response);
+		rememberedLogins.replace(user, request, response);
+	}
+
+	// Like keep, under a new session id: after the password changes, an id someone may have
 	// seen before is no longer worth anything.
-	public void refreshWithNewId(AppUser user, HttpServletRequest request, HttpServletResponse response) {
+	public void keepWithNewId(AppUser user, HttpServletRequest request, HttpServletResponse response) {
 		if (request.getSession(false) != null) {
 			request.changeSessionId();
 		}
-		refresh(user, request, response);
+		keep(user, request, response);
 	}
 }

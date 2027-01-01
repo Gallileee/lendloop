@@ -2,7 +2,7 @@
 # Runs the built image the way a host would and checks it end to end (CI job "container"):
 #   1. started without settings, it exits with the list of what's missing;
 #   2. with PostgreSQL and a mail server it serves pages, a sign-up reaches the mail server and
-#      the session cookie is Secure;
+#      the cookies are Secure; whoever is remembered is still logged in after a restart;
 #   3. the demo refuses to start with prod, a real deployment has none of its accounts, and on its
 #      own it serves its logins;
 #   4. behind a private-network proxy, the client IP comes from X-Forwarded-For (login limits).
@@ -50,14 +50,17 @@ for _ in $(seq 1 60); do
 done
 curl -fsS -o /dev/null "$app/login" || fail "the app didn't answer /login within 2 minutes"
 
-# curl won't send a Secure cookie over plain http, so the session cookie is passed by hand.
+# curl won't send a Secure cookie over plain http, so the cookies are passed by hand.
+cookie_from() { # <name>, headers on stdin: "name=value", only if the cookie is Secure
+	grep -iE "^set-cookie: $1=[^;]+;.*Secure" | tail -1 | sed -E 's/^[^ ]+ ([^;]+);.*/\1/' || true
+}
 headers=$(curl -fsS -D - -o register.html "$app/register")
-grep -qiE '^set-cookie: JSESSIONID=[^;]+;.*Secure' <<< "$headers" || { echo "$headers"; fail "session cookie is not Secure"; }
-session=$(grep -ioE '^set-cookie: JSESSIONID=[^;]+' <<< "$headers" | cut -d' ' -f2)
+form=$(cookie_from __Host-lendloop-csrf <<< "$headers")
+[ -n "$form" ] || { echo "$headers"; fail "no Secure cookie with the CSRF token"; }
 csrf=$(grep -oE 'name="_csrf" value="[^"]+"' register.html | head -1 | sed -E 's/.*value="([^"]+)"/\1/')
 [ -n "$csrf" ] || fail "no CSRF token on /register"
 
-status=$(curl -sS -o /dev/null -w '%{http_code}' -H "Cookie: $session" "$app/register" \
+status=$(curl -sS -o /dev/null -w '%{http_code}' -H "Cookie: $form" "$app/register" \
 	--data-urlencode "_csrf=$csrf" --data-urlencode "email=$email" --data-urlencode "displayName=Smoke" \
 	--data-urlencode "password=correct horse battery" --data-urlencode "confirmPassword=correct horse battery")
 [ "$status" = 302 ] || fail "sign-up answered $status, expected a redirect to /login"
@@ -71,6 +74,22 @@ for _ in $(seq 1 15); do
 done
 grep -q "$email" <<< "$inbox" || { echo "$inbox"; fail "no confirmation email in Mailpit"; }
 echo "ok: pages served, Secure cookie, sign-up stored in PostgreSQL and its email sent"
+
+headers=$(curl -sS -D - -o /dev/null -H "Cookie: $form" "$app/login" --data-urlencode "_csrf=$csrf" \
+	--data-urlencode "email=$email" --data-urlencode "password=correct horse battery" --data-urlencode "remember=on")
+session=$(cookie_from JSESSIONID <<< "$headers")
+remembered=$(cookie_from __Host-lendloop-login <<< "$headers")
+[ -n "$session" ] && [ -n "$remembered" ] || { echo "$headers"; fail "a login didn't set both cookies as Secure"; }
+docker restart lendloop-app > /dev/null
+for _ in $(seq 1 60); do
+	curl -fsS -o /dev/null "$app/login" 2>/dev/null && break
+	sleep 2
+done
+status=$(curl -sS -o /dev/null -w '%{http_code}' -H "Cookie: $session" "$app/items")
+[ "$status" = 302 ] || fail "the session outlived the restart ($status), so the next check would prove nothing"
+status=$(curl -sS -o /dev/null -w '%{http_code}' -H "Cookie: $session; $remembered" "$app/items")
+[ "$status" = 200 ] || fail "a remembered login didn't survive the restart ($status)"
+echo "ok: a remembered login survives a restart"
 
 echo "== 3. the demo stays out of production"
 users=$(docker exec lendloop-db psql -U lendloop -d lendloop -tAc "select string_agg(email, ',') from app_user")
@@ -95,7 +114,7 @@ echo "== 4. client IP from X-Forwarded-For"
 # host's proxy. Six wrong passwords for one address trip the per-address limit (5), and the
 # refusal is logged with the client IP.
 for _ in $(seq 1 6); do
-	curl -sS -o /dev/null -H "Cookie: $session" -H "X-Forwarded-For: 203.0.113.7" "$app/login" \
+	curl -sS -o /dev/null -H "Cookie: $form" -H "X-Forwarded-For: 203.0.113.7" "$app/login" \
 		--data-urlencode "_csrf=$csrf" --data-urlencode "email=$email" --data-urlencode "password=wrong password"
 done
 log=$(docker logs lendloop-app 2>&1)

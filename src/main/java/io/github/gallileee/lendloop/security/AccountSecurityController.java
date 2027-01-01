@@ -22,11 +22,14 @@ class AccountSecurityController {
 	private final SettingsPage settingsPage;
 	private final CurrentSession currentSession;
 	private final AccountDeletionService accountDeletion;
+	private final RememberedLogins rememberedLogins;
 	private final SecurityContextLogoutHandler logout = new SecurityContextLogoutHandler();
 
 	AccountSecurityController(AccountSecurityService accounts, SettingsPage settingsPage,
-			CurrentSession currentSession, AccountDeletionService accountDeletion) {
+			CurrentSession currentSession, AccountDeletionService accountDeletion,
+			RememberedLogins rememberedLogins) {
 		this.accounts = accounts;
+		this.rememberedLogins = rememberedLogins;
 		this.accountDeletion = accountDeletion;
 		this.settingsPage = settingsPage;
 		this.currentSession = currentSession;
@@ -41,7 +44,7 @@ class AccountSecurityController {
 					form.getNewPassword(), request.getRemoteAddr());
 			switch (change.result()) {
 				case CHANGED -> {
-					currentSession.refreshWithNewId(change.user(), request, response);
+					currentSession.keepWithNewId(change.user(), request, response);
 					redirect.addFlashAttribute("passwordChanged", true);
 					return "redirect:/settings";
 				}
@@ -60,7 +63,7 @@ class AccountSecurityController {
 	@PostMapping("/settings/sessions")
 	String endOtherSessions(@AuthenticationPrincipal AppUserDetails me, HttpServletRequest request,
 			HttpServletResponse response, RedirectAttributes redirect) {
-		currentSession.refresh(accounts.endOtherSessions(me.id()), request, response);
+		currentSession.keep(accounts.endOtherSessions(me.id()), request, response);
 		redirect.addFlashAttribute("sessionsEnded", true);
 		return "redirect:/settings";
 	}
@@ -73,6 +76,7 @@ class AccountSecurityController {
 			HttpServletRequest request, HttpServletResponse response, Model model) {
 		switch (accountDeletion.delete(me.id(), form.getCurrentPassword(), request.getRemoteAddr())) {
 			case DELETED -> {
+				rememberedLogins.logout(request, response, authentication);
 				logout.logout(request, response, authentication);
 				return "redirect:/login?deleted";
 			}
