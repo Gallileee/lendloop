@@ -14,13 +14,20 @@ import org.springframework.security.web.csrf.CsrfException;
 
 // A form whose CSRF token isn't valid any more is refused as before, but the person gets somewhere useful:
 // - "Log in" pressed twice: the first press logged in and changed the token, the second one was an error page.
-// - Sessions live in memory, so after a restart (a sleeping free host wakes up) every open form is stale.
+// - The token's cookie is gone (the browser was closed, or the person logged out in another tab).
+// - "Log out" always logs out. The remembered login comes only with requests from our own pages (SameSite), so
+//   another site can't do this to anyone.
 class StaleFormHandler implements AccessDeniedHandler {
 
 	// Forms for people who aren't logged in; each shows the notice for ?expired.
 	private static final Set<String> PUBLIC_FORMS = Set.of("/login", "/register", "/forgot-password");
 
 	private final AccessDeniedHandler otherwise = new AccessDeniedHandlerImpl();
+	private final RememberedLogins rememberedLogins;
+
+	StaleFormHandler(RememberedLogins rememberedLogins) {
+		this.rememberedLogins = rememberedLogins;
+	}
 
 	@Override
 	public void handle(HttpServletRequest request, HttpServletResponse response, AccessDeniedException denied)
@@ -38,6 +45,11 @@ class StaleFormHandler implements AccessDeniedHandler {
 			else {
 				otherwise.handle(request, response, denied);
 			}
+			return;
+		}
+		if (path.equals("/logout")) {
+			rememberedLogins.logout(request, response, who);
+			response.sendRedirect(request.getContextPath() + "/login?logout");
 			return;
 		}
 		response.sendRedirect(request.getContextPath() + (PUBLIC_FORMS.contains(path) ? path : "/login") + "?expired");

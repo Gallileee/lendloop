@@ -44,6 +44,13 @@
       <label><th:block th:text="#{login.password}">Password</th:block>
         <input type="password" name="password" autocomplete="current-password" required>
       </label>
+      <div>
+        <label class="checkbox">
+          <input type="checkbox" name="remember" aria-describedby="remember-hint">
+          <th:block th:text="#{login.remember}">Keep me logged in on this device</th:block>
+        </label>
+        <span class="hint" id="remember-hint" th:text="#{login.remember.hint}">For 30 days. Leave it off on a shared computer.</span>
+      </div>
       <button type="submit" class="button" th:text="#{login.submit}">Log in</button>
     </form>
     <p><a th:href="@{/forgot-password}" th:text="#{login.forgot}">Forgot your password?</a></p>

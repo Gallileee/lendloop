@@ -2,8 +2,10 @@ package io.github.gallileee.lendloop.security;
 
 import io.github.gallileee.lendloop.user.AppUserRepository;
 import io.github.gallileee.lendloop.web.UploadLimitFilter;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.security.config.ObjectPostProcessor;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.crypto.factory.PasswordEncoderFactories;
 import org.springframework.security.crypto.password.PasswordEncoder;
@@ -13,6 +15,9 @@ import org.springframework.security.web.authentication.AuthenticationFailureHand
 import org.springframework.security.web.authentication.AuthenticationSuccessHandler;
 import org.springframework.security.web.authentication.SavedRequestAwareAuthenticationSuccessHandler;
 import org.springframework.security.web.authentication.UsernamePasswordAuthenticationFilter;
+import org.springframework.security.web.authentication.rememberme.RememberMeAuthenticationFilter;
+import org.springframework.security.web.authentication.session.ChangeSessionIdAuthenticationStrategy;
+import org.springframework.security.web.csrf.CookieCsrfTokenRepository;
 import org.springframework.security.web.csrf.CsrfFilter;
 import org.springframework.security.web.header.writers.ReferrerPolicyHeaderWriter.ReferrerPolicy;
 
@@ -22,7 +27,8 @@ public class SecurityConfig {
 	// Everything needs a login except sign-up, login, the stylesheet and the icon.
 	// CSRF protection stays on; Thymeleaf adds the token to every POST form.
 	@Bean
-	SecurityFilterChain securityFilterChain(HttpSecurity http, LoginThrottle loginThrottle, AppUserRepository users)
+	SecurityFilterChain securityFilterChain(HttpSecurity http, LoginThrottle loginThrottle, AppUserRepository users,
+			RememberedLogins rememberedLogins, @Value("${server.servlet.session.cookie.secure:false}") boolean secureCookies)
 			throws Exception {
 		http
 			.authorizeHttpRequests(auth -> auth
@@ -43,6 +49,10 @@ public class SecurityConfig {
 				.successHandler(countingSuccessHandler(loginThrottle))
 				.failureHandler(countingFailureHandler(loginThrottle))
 				.permitAll())
+			.rememberMe(remember -> remember
+				.rememberMeServices(rememberedLogins)
+				.key(RememberedLogins.PROVIDER_KEY)
+				.withObjectPostProcessor(keepingTheCsrfToken()))
 			// Too many failed logins: refused before the password is checked (after the CSRF check).
 			.addFilterBefore(new LoginThrottleFilter(loginThrottle), UsernamePasswordAuthenticationFilter.class)
 			// An upload over the server's limit has lost its CSRF token: answered before that check.
@@ -51,12 +61,34 @@ public class SecurityConfig {
 			.addFilterBefore(new SessionVersionFilter(users), AuthorizationFilter.class)
 			// RFC 8058: the mail provider POSTs to the unsubscribe link without cookies, so it can't
 			// send a CSRF token. The signature in the link already proves it came from our email.
-			.csrf(csrf -> csrf.ignoringRequestMatchers("/unsubscribe"))
-			.exceptionHandling(errors -> errors.accessDeniedHandler(new StaleFormHandler()))
+			.csrf(csrf -> csrf.csrfTokenRepository(csrfCookie(secureCookies)).ignoringRequestMatchers("/unsubscribe"))
+			.exceptionHandling(errors -> errors.accessDeniedHandler(new StaleFormHandler(rememberedLogins)))
 			.logout(logout -> logout.logoutSuccessUrl("/login?logout"))
 			// Invite tokens are in URLs; never send them to other sites in the Referer header.
 			.headers(headers -> headers.referrerPolicy(referrer -> referrer.policy(ReferrerPolicy.SAME_ORIGIN)));
 		return http.build();
+	}
+
+	// The CSRF token is in a cookie, not in the session, so a form that was open while the server restarted can
+	// still be sent. Pages still get it masked anew each time.
+	private static CookieCsrfTokenRepository csrfCookie(boolean secure) {
+		CookieCsrfTokenRepository tokens = new CookieCsrfTokenRepository();
+		tokens.setCookieName(RememberedLogins.cookieName("lendloop-csrf", secure));
+		tokens.setCookiePath("/");
+		tokens.setCookieCustomizer(cookie -> cookie.secure(secure).sameSite("Lax"));
+		return tokens;
+	}
+
+	// Logging in changes the CSRF token. Coming back from the cookie (RememberedLogins) must not: the first tab
+	// to come back would make the forms in the others stale. The session id changes as at a login.
+	private static ObjectPostProcessor<RememberMeAuthenticationFilter> keepingTheCsrfToken() {
+		return new ObjectPostProcessor<>() {
+			@Override
+			public <F extends RememberMeAuthenticationFilter> F postProcess(F filter) {
+				filter.setSessionAuthenticationStrategy(new ChangeSessionIdAuthenticationStrategy());
+				return filter;
+			}
+		};
 	}
 
 	// What defaultSuccessUrl("/items") did (back to the saved page, else /items), and the email's

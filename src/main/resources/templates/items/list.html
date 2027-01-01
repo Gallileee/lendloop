@@ -10,6 +10,7 @@
     </div>
 
     <p th:if="${message}" class="notice" role="status" th:text="${message}">Added.</p>
+    <p th:if="${param.expired}" class="notice" role="status" th:text="#{form.expired}">The page was open for too long. Please fill it in again.</p>
     <p th:if="${error}" class="alert" role="alert" th:text="${error}">It's lent out right now.</p>
 
     <section th:if="${things.total == 0}" class="card empty">

@@ -29,7 +29,7 @@ public abstract class WebTest {
 	// Children before parents, so foreign keys never block a delete.
 	private static final List<String> TABLES = List.of("wanted_answer", "wanted_item", "waiting", "loan",
 			"item_photo", "item", "group_member", "app_group",
-			"password_reset_token", "email_verification_token", "email_change_token", "app_user");
+			"remembered_login", "password_reset_token", "email_verification_token", "email_change_token", "app_user");
 
 	@Autowired
 	protected MockMvc mvc;
